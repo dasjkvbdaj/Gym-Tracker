@@ -14,6 +14,7 @@ import {
   ClipboardList,
   Copy,
   Check,
+  RotateCcw,
 } from 'lucide-react';
 
 import { useGym } from '../context/GymContext';
@@ -44,6 +45,8 @@ import {
 } from '../utils/i18n';
 
 import { formatSetPerformance } from '../utils/unitConversion';
+
+const LAST_DELETED_WORKOUT_KEY = 'gym_last_deleted_workout';
 
 const MONTH_NAMES_EN = [
   'January',
@@ -206,6 +209,16 @@ export const CalendarPage: React.FC = () => {
     }
   });
 
+  // State for last deleted workout so it can be restored with all exercises, sets, reps, and weights
+  const [lastDeletedWorkout, setLastDeletedWorkout] = useState<WorkoutSession | null>(() => {
+    try {
+      const saved = localStorage.getItem(LAST_DELETED_WORKOUT_KEY);
+      return saved ? (JSON.parse(saved) as WorkoutSession) : null;
+    } catch {
+      return null;
+    }
+  });
+
   const handleTogglePostpone = (dateStr: string) => {
     let updated: string[];
     const isAlreadyPostponed = postponedDates.includes(dateStr);
@@ -229,24 +242,24 @@ export const CalendarPage: React.FC = () => {
   const getDayScheduleInfoForDate = (dateStr: string) => {
     const meta = getDateMetadata(dateStr);
 
-    if (currentSplitType === 'rotation' && Array.isArray(rotationDays) && rotationDays.length > 0) { 
-      const [y, m, d] = dateStr.split('-').map(Number); 
-      const targetDateObj = new Date(y, m - 1, d); 
-      targetDateObj.setHours(0, 0, 0, 0); 
-      const refDateObj = new Date(2026, 10, 16); 
-      refDateObj.setHours(0, 0, 0, 0); 
-      
-      if (targetDateObj.getTime() < refDateObj.getTime()) { 
-        const standardDaySchedule = weeklySchedule.find((ds) => ds.day === meta.dayOfWeek); 
-        return { 
-          title: standardDaySchedule?.title || (lang === 'ar' ? 'تمرين' : 'Workout'), 
-          workoutType: standardDaySchedule?.workoutType || 'strength', 
-          muscleGroups: standardDaySchedule?.muscleGroups || [], 
-          isRotation: false, 
-          rotationDayNumber: null, 
+    if (currentSplitType === 'rotation' && Array.isArray(rotationDays) && rotationDays.length > 0) {
+      const [y, m, d] = dateStr.split('-').map(Number);
+      const targetDateObj = new Date(y, m - 1, d);
+      targetDateObj.setHours(0, 0, 0, 0);
+      const refDateObj = new Date(2026, 10, 16);
+      refDateObj.setHours(0, 0, 0, 0);
+
+      if (targetDateObj.getTime() < refDateObj.getTime()) {
+        const standardDaySchedule = weeklySchedule.find((ds) => ds.day === meta.dayOfWeek);
+        return {
+          title: standardDaySchedule?.title || (lang === 'ar' ? 'تمرين' : 'Workout'),
+          workoutType: standardDaySchedule?.workoutType || 'strength',
+          muscleGroups: standardDaySchedule?.muscleGroups || [],
+          isRotation: false,
+          rotationDayNumber: null,
           isPostponedRest: false,
-        }; 
-      } 
+        };
+      }
 
       // If THIS specific date is postponed, force it to be a Rest Day
       if (postponedDates.includes(dateStr)) {
@@ -268,38 +281,38 @@ export const CalendarPage: React.FC = () => {
         }
       }
 
-      const diffTime = targetDateObj.getTime() - refDateObj.getTime(); 
-      const diffDays = Math.floor(diffTime / (1000 * 60 * 60 * 24)) - shiftOffset; 
-      const totalLen = rotationDays.length; 
-      let rotIndex = diffDays % totalLen; 
-      if (rotIndex < 0) rotIndex += totalLen; 
-      const matchedRotDay = rotationDays[rotIndex]; 
-      if (matchedRotDay) { 
-        return { 
-          title: matchedRotDay.isRest ? (lang === 'ar' ? 'يوم راحة' : 'Rest Day') : matchedRotDay.title, 
-          workoutType: matchedRotDay.isRest ? 'rest' : 'strength', 
-          muscleGroups: matchedRotDay.muscleGroups || [], 
-          isRotation: true, 
-          rotationDayNumber: rotIndex + 1, 
+      const diffTime = targetDateObj.getTime() - refDateObj.getTime();
+      const diffDays = Math.floor(diffTime / (1000 * 60 * 60 * 24)) - shiftOffset;
+      const totalLen = rotationDays.length;
+      let rotIndex = diffDays % totalLen;
+      if (rotIndex < 0) rotIndex += totalLen;
+      const matchedRotDay = rotationDays[rotIndex];
+      if (matchedRotDay) {
+        return {
+          title: matchedRotDay.isRest ? (lang === 'ar' ? 'يوم راحة' : 'Rest Day') : matchedRotDay.title,
+          workoutType: matchedRotDay.isRest ? 'rest' : 'strength',
+          muscleGroups: matchedRotDay.muscleGroups || [],
+          isRotation: true,
+          rotationDayNumber: rotIndex + 1,
           isPostponedRest: false,
-        }; 
-      } 
-    } 
+        };
+      }
+    }
 
     let fixedList = weeklySchedule;
     if (activeSplitId !== 'default' && activeSplitData && Array.isArray(activeSplitData.daysData)) {
       fixedList = activeSplitData.daysData;
     }
 
-    const standardDaySchedule = fixedList.find((d: any) => d.day === meta.dayOfWeek); 
-    return { 
-      title: standardDaySchedule?.title || (lang === 'ar' ? 'تمرين' : 'Workout'), 
-      workoutType: standardDaySchedule?.workoutType || 'strength', 
-      muscleGroups: standardDaySchedule?.muscleGroups || [], 
-      isRotation: false, 
-      rotationDayNumber: null, 
+    const standardDaySchedule = fixedList.find((d: any) => d.day === meta.dayOfWeek);
+    return {
+      title: standardDaySchedule?.title || (lang === 'ar' ? 'تمرين' : 'Workout'),
+      workoutType: standardDaySchedule?.workoutType || 'strength',
+      muscleGroups: standardDaySchedule?.muscleGroups || [],
+      isRotation: false,
+      rotationDayNumber: null,
       isPostponedRest: false,
-    }; 
+    };
   };
 
   const now = new Date();
@@ -325,7 +338,7 @@ export const CalendarPage: React.FC = () => {
   const defaultMuscle = allowedMuscles.length > 0 ? allowedMuscles[0] : ('Back' as MuscleGroup);
 
   const [forgottenMuscleFilter, setForgottenMuscleFilter] =
-    useState(defaultMuscle);
+    useState<MuscleGroup>(defaultMuscle);
 
   const exerciseMap = useMemo(() => {
     const map = new Map<string, Exercise>();
@@ -343,12 +356,12 @@ export const CalendarPage: React.FC = () => {
   const workoutsByDate = useMemo(() => {
     const map = new Map<string, typeof completedWorkouts>();
 
-    for (const workout of completedWorkouts) { 
-      const existing = map.get(workout.actualDate) || []; 
-      existing.push(workout); 
-      map.set(workout.actualDate, existing); 
-    } 
-    return map; 
+    for (const workout of completedWorkouts) {
+      const existing = map.get(workout.actualDate) || [];
+      existing.push(workout);
+      map.set(workout.actualDate, existing);
+    }
+    return map;
   }, [completedWorkouts]);
 
   const scheduledRestDays = useMemo(() => {
@@ -395,62 +408,62 @@ export const CalendarPage: React.FC = () => {
     if (e) e.stopPropagation();
 
     const orderedExercises = groupExercisesByMuscle(workout.exercises);
-    const isPlan = (workout.status as string) === 'planned'; 
-    let text = `🏋️‍♂️ ${workout.title}\n`; 
-    text += `📅 Date: ${formatFullDate(workout.actualDate, lang)}\n`; 
-    text += `📌 Status: ${isPlan ? (lang === 'ar' ? 'خطة (Planned)' : 'Planned') : (lang === 'ar' ? 'مكتمل (Completed)' : 'Completed')}\n`; 
-    if (!isPlan && workout.startTimestamp) { 
-      text += `⏰ Time: ${formatTimeFromTimestamp(workout.startTimestamp, lang)}`; 
-      if (workout.finishTimestamp) { 
-        text += ` – ${formatTimeFromTimestamp(workout.finishTimestamp, lang)}`; 
-      } 
-      text += '\n'; 
-    } 
-    if (workout.muscleGroups && workout.muscleGroups.length > 0) { 
-      text += `💪 Target Muscles: ${workout.muscleGroups.map(mg => translateMuscleGroup(mg, lang)).join(', ')}\n`; 
-    } 
-    text += `-----------------------------------\n`; 
-    let currentGroup = ''; 
-    orderedExercises.forEach((ex) => { 
-      const exObj = exerciseMap.get(ex.exerciseId); 
-      const displayName = exObj?.name || ex.exerciseNameSnapshot; 
-      const targetMuscle = exObj?.targetMuscle || ex.targetMuscleSnapshot; 
-      const isCardio = isCardioExercise(displayName, ex.muscleGroup); 
-      if (currentGroup !== ex.muscleGroup) { 
-        currentGroup = ex.muscleGroup; 
-        text += `\n🔹 [ ${translateMuscleGroup(currentGroup, lang).toUpperCase()} ]\n`; 
-      } 
-      text += `• ${displayName}`; 
-      if (targetMuscle) { 
-        text += ` (🎯 ${targetMuscle})`; 
-      } 
-      text += '\n'; 
-      if (isCardio) { 
-        const mins = ex.sets[0]?.reps || 30; 
-        text += ` ⏳ Duration: ${mins} ${lang === 'ar' ? 'دقائق' : 'minutes'}`; 
-        if (ex.caloriesBurned) { 
-          text += ` | 🔥 ${ex.caloriesBurned} kcal`; 
-        } 
-        text += '\n'; 
-      } else if (!isPlan && ex.sets && ex.sets.length > 0) { 
-        ex.sets.forEach((s) => { 
-          text += ` - Set #${s.setNumber}: ${formatSetPerformance(s.weight, ex.weightType, s.reps, lang)}\n`; 
-        }); 
-      } 
-      if (ex.notes) { 
-        text += ` 📝 Notes: ${ex.notes}\n`; 
-      } 
-    }); 
-    navigator.clipboard.writeText(text).then(() => { 
-      setCopiedWorkoutId(workout.id); 
-      showToast( 
-        lang === 'ar' ? 'تم نسخ تفاصيل التمرين بنجاح!' : 'Workout details copied to clipboard!', 
-        'success' 
-      ); 
-      setTimeout(() => { 
-        setCopiedWorkoutId(null); 
-      }, 2500); 
-    }); 
+    const isPlan = (workout.status as string) === 'planned';
+    let text = `🏋️‍♂️ ${workout.title}\n`;
+    text += `📅 Date: ${formatFullDate(workout.actualDate, lang)}\n`;
+    text += `📌 Status: ${isPlan ? (lang === 'ar' ? 'خطة (Planned)' : 'Planned') : (lang === 'ar' ? 'مكتمل (Completed)' : 'Completed')}\n`;
+    if (!isPlan && workout.startTimestamp) {
+      text += `⏰ Time: ${formatTimeFromTimestamp(workout.startTimestamp, lang)}`;
+      if (workout.finishTimestamp) {
+        text += ` – ${formatTimeFromTimestamp(workout.finishTimestamp, lang)}`;
+      }
+      text += '\n';
+    }
+    if (workout.muscleGroups && workout.muscleGroups.length > 0) {
+      text += `💪 Target Muscles: ${workout.muscleGroups.map(mg => translateMuscleGroup(mg, lang)).join(', ')}\n`;
+    }
+    text += `-----------------------------------\n`;
+    let currentGroup = '';
+    orderedExercises.forEach((ex) => {
+      const exObj = exerciseMap.get(ex.exerciseId);
+      const displayName = exObj?.name || ex.exerciseNameSnapshot;
+      const targetMuscle = exObj?.targetMuscle || ex.targetMuscleSnapshot;
+      const isCardio = isCardioExercise(displayName, ex.muscleGroup);
+      if (currentGroup !== ex.muscleGroup) {
+        currentGroup = ex.muscleGroup;
+        text += `\n🔹 [ ${translateMuscleGroup(currentGroup, lang).toUpperCase()} ]\n`;
+      }
+      text += `• ${displayName}`;
+      if (targetMuscle) {
+        text += ` (🎯 ${targetMuscle})`;
+      }
+      text += '\n';
+      if (isCardio) {
+        const mins = ex.sets[0]?.reps || 30;
+        text += ` ⏳ Duration: ${mins} ${lang === 'ar' ? 'دقائق' : 'minutes'}`;
+        if (ex.caloriesBurned) {
+          text += ` | 🔥 ${ex.caloriesBurned} kcal`;
+        }
+        text += '\n';
+      } else if (!isPlan && ex.sets && ex.sets.length > 0) {
+        ex.sets.forEach((s) => {
+          text += ` - Set #${s.setNumber}: ${formatSetPerformance(s.weight, ex.weightType, s.reps, lang)}\n`;
+        });
+      }
+      if (ex.notes) {
+        text += ` 📝 Notes: ${ex.notes}\n`;
+      }
+    });
+    navigator.clipboard.writeText(text).then(() => {
+      setCopiedWorkoutId(workout.id);
+      showToast(
+        lang === 'ar' ? 'تم نسخ تفاصيل التمرين بنجاح!' : 'Workout details copied to clipboard!',
+        'success'
+      );
+      setTimeout(() => {
+        setCopiedWorkoutId(null);
+      }, 2500);
+    });
   };
 
   const handleOpenPlanDay = () => {
@@ -458,53 +471,117 @@ export const CalendarPage: React.FC = () => {
       return;
     }
 
-    const targetMuscles = selectedDaySchedule.muscleGroups || []; 
-    const defaultMuscleGroups = targetMuscles.length > 0 ? targetMuscles : ['Back' as MuscleGroup]; 
-    setForgottenMuscleFilter(defaultMuscleGroups[0]); 
+    const targetMuscles = selectedDaySchedule.muscleGroups || [];
+    const defaultMuscleGroups = targetMuscles.length > 0 ? targetMuscles : ['Back' as MuscleGroup];
+    setForgottenMuscleFilter(defaultMuscleGroups[0]);
     setPendingAddedExerciseIds([]);
-    setIsPlanningMode(true); 
-    const newSession: WorkoutSession = { 
-      id: generateId('workout'), 
-      title: selectedDaySchedule.title || (lang === 'ar' ? 'تمرين مخطط' : 'Scheduled Workout'), 
-      workoutType: selectedDaySchedule.workoutType || 'strength', 
-      muscleGroups: defaultMuscleGroups, 
-      startTimestamp: Date.now(), 
-      finishTimestamp: null, 
-      status: 'planned' as WorkoutSession['status'], 
-      exercises: [], 
-      actualDate: selectedCalendarDate, 
-      year: Number(selectedCalendarDate.split('-')[0]), 
-      month: Number(selectedCalendarDate.split('-')[1]), 
-      dayOfMonth: Number(selectedCalendarDate.split('-')[2]), 
-      dayOfWeek: selectedDateMeta.dayOfWeek, 
-      durationMinutes: null, 
-      timezone: Intl.DateTimeFormat().resolvedOptions().timeZone, 
-      notes: '', 
-    }; 
-    setEditingWorkout(newSession); 
+    setIsPlanningMode(true);
+    const newSession: WorkoutSession = {
+      id: generateId('workout'),
+      title: selectedDaySchedule.title || (lang === 'ar' ? 'تمرين مخطط' : 'Scheduled Workout'),
+      workoutType: selectedDaySchedule.workoutType || 'strength',
+      muscleGroups: defaultMuscleGroups,
+      startTimestamp: Date.now(),
+      finishTimestamp: null,
+      status: 'planned' as WorkoutSession['status'],
+      exercises: [],
+      actualDate: selectedCalendarDate,
+      year: Number(selectedCalendarDate.split('-')[0]),
+      month: Number(selectedCalendarDate.split('-')[1]),
+      dayOfMonth: Number(selectedCalendarDate.split('-')[2]),
+      dayOfWeek: selectedDateMeta.dayOfWeek,
+      durationMinutes: null,
+      timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+      notes: '',
+    };
+    setEditingWorkout(newSession);
+  };
+
+  // Opens modal to log a completed workout on ANY selected date (past, today, or future)
+  // or restore the last deleted workout with all its exercises, sets, reps, and weights
+  const handleOpenLogOrRestoreWorkout = (restoreFromDeleted = false) => {
+    if (!selectedDaySchedule || selectedDaySchedule.workoutType === 'rest') {
+      return;
+    }
+
+    const [y, m, d] = selectedCalendarDate.split('-').map(Number);
+    const sourceWorkout = restoreFromDeleted ? lastDeletedWorkout : null;
+
+    const targetMuscles =
+      sourceWorkout && sourceWorkout.muscleGroups.length > 0
+        ? sourceWorkout.muscleGroups
+        : selectedDaySchedule.muscleGroups || [];
+
+    const defaultMuscleGroups =
+      targetMuscles.length > 0 ? targetMuscles : (['Back'] as MuscleGroup[]);
+
+    setForgottenMuscleFilter(defaultMuscleGroups[0]);
+    setPendingAddedExerciseIds([]);
+    setIsPlanningMode(false);
+
+    const clonedExercises: ExerciseEntry[] = sourceWorkout
+      ? (JSON.parse(JSON.stringify(sourceWorkout.exercises || [])) as ExerciseEntry[]).map(
+          (ex) => ({
+            ...ex,
+            id: generateId('ex_entry'),
+            sets: (ex.sets || []).map((s, idx) => ({
+              ...s,
+              id: generateId('set'),
+              setNumber: idx + 1,
+              completed: true,
+            })),
+          })
+        )
+      : [];
+
+    const newSession: WorkoutSession = {
+      id: generateId('workout'),
+      title:
+        sourceWorkout?.title ||
+        selectedDaySchedule.title ||
+        (lang === 'ar' ? 'تمرين مسجل' : 'Recorded Workout'),
+      workoutType:
+        sourceWorkout?.workoutType ||
+        (selectedDaySchedule.workoutType === 'cardio' ? 'cardio' : 'strength'),
+      muscleGroups: defaultMuscleGroups,
+      startTimestamp: sourceWorkout?.startTimestamp || Date.now(),
+      finishTimestamp: sourceWorkout?.finishTimestamp || Date.now(),
+      status: 'completed',
+      exercises: groupExercisesByMuscle(clonedExercises),
+      actualDate: selectedCalendarDate,
+      year: y,
+      month: m,
+      dayOfMonth: d,
+      dayOfWeek: selectedDateMeta.dayOfWeek,
+      durationMinutes: sourceWorkout?.durationMinutes ?? 45,
+      timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+      notes: sourceWorkout?.notes || '',
+    };
+
+    setEditingWorkout(newSession);
   };
 
   const monthStats = useMemo(() => {
     let strengthCount = 0;
     let cardioCount = 0;
 
-    for (const workout of completedWorkouts) { 
-      if ( 
-        workout.year === viewYear && 
-        workout.month === viewMonth && 
-        (workout.status as string) !== 'planned' 
-      ) { 
-        if ( 
-          workout.workoutType === 'cardio' || 
-          workout.muscleGroups.includes('Cardio') 
-        ) { 
-          cardioCount++; 
-        } else { 
-          strengthCount++; 
-        } 
-      } 
-    } 
-    return { strengthCount, cardioCount, total: strengthCount + cardioCount }; 
+    for (const workout of completedWorkouts) {
+      if (
+        workout.year === viewYear &&
+        workout.month === viewMonth &&
+        (workout.status as string) !== 'planned'
+      ) {
+        if (
+          workout.workoutType === 'cardio' ||
+          workout.muscleGroups.includes('Cardio')
+        ) {
+          cardioCount++;
+        } else {
+          strengthCount++;
+        }
+      }
+    }
+    return { strengthCount, cardioCount, total: strengthCount + cardioCount };
   }, [completedWorkouts, viewYear, viewMonth]);
 
   const yearOptions = useMemo(() => {
@@ -546,10 +623,10 @@ export const CalendarPage: React.FC = () => {
     const isPlan = (session.status as string) === 'planned' || session.actualDate > todayStr;
 
     setPendingAddedExerciseIds([]);
-    setIsPlanningMode(isPlan); 
+    setIsPlanningMode(isPlan);
     const clonedSession = JSON.parse(JSON.stringify(session)) as WorkoutSession;
     clonedSession.exercises = groupExercisesByMuscle(clonedSession.exercises);
-    setEditingWorkout(clonedSession); 
+    setEditingWorkout(clonedSession);
   };
 
   const handleCloseEdit = () => {
@@ -566,23 +643,23 @@ export const CalendarPage: React.FC = () => {
   ) => {
     if (!editingWorkout) return;
 
-    const updatedExercises = editingWorkout.exercises.map((ex) => { 
-      if (ex.id !== entryId) return ex; 
-      return { 
-        ...ex, 
-        sets: ex.sets.map((set) => { 
-          if (set.id !== setId) return set; 
-          if (field === 'weight') { 
-            return { 
-              ...set, 
-              weight: ex.weightType === 'none' ? null : Math.max(0, value), 
-            }; 
-          } 
-          return { ...set, reps: Math.max(0, Math.round(value)) }; 
-        }), 
-      }; 
-    }); 
-    setEditingWorkout({ ...editingWorkout, exercises: updatedExercises }); 
+    const updatedExercises = editingWorkout.exercises.map((ex) => {
+      if (ex.id !== entryId) return ex;
+      return {
+        ...ex,
+        sets: ex.sets.map((set) => {
+          if (set.id !== setId) return set;
+          if (field === 'weight') {
+            return {
+              ...set,
+              weight: ex.weightType === 'none' ? null : Math.max(0, value),
+            };
+          }
+          return { ...set, reps: Math.max(0, Math.round(value)) };
+        }),
+      };
+    });
+    setEditingWorkout({ ...editingWorkout, exercises: updatedExercises });
   };
 
   const handleEditCaloriesChange = (entryId: string, calories: number) => {
@@ -600,54 +677,54 @@ export const CalendarPage: React.FC = () => {
   ) => {
     if (!editingWorkout) return;
 
-    const updatedExercises = editingWorkout.exercises.map((ex) => { 
-      if (ex.id !== entryId) return ex; 
-      return { 
-        ...ex, 
-        weightType: unit, 
-        sets: ex.sets.map((set) => ({ 
-          ...set, 
-          weight: unit === 'none' ? null : set.weight ?? 0, 
-        })), 
-      }; 
-    }); 
-    setEditingWorkout({ ...editingWorkout, exercises: updatedExercises }); 
+    const updatedExercises = editingWorkout.exercises.map((ex) => {
+      if (ex.id !== entryId) return ex;
+      return {
+        ...ex,
+        weightType: unit,
+        sets: ex.sets.map((set) => ({
+          ...set,
+          weight: unit === 'none' ? null : set.weight ?? 0,
+        })),
+      };
+    });
+    setEditingWorkout({ ...editingWorkout, exercises: updatedExercises });
   };
 
   const handleAddSet = (entryId: string) => {
     if (!editingWorkout) return;
 
-    const updatedExercises = editingWorkout.exercises.map((ex) => { 
-      if (ex.id !== entryId) return ex; 
-      const exObj = exerciseMap.get(ex.exerciseId); 
-      const currentName = exObj?.name || ex.exerciseNameSnapshot; 
-      const isCardio = isCardioExercise(currentName, ex.muscleGroup); 
-      const previousSet = ex.sets[ex.sets.length - 1]; 
-      const newSet: SetEntry = { 
-        id: generateId('set'), 
-        setNumber: ex.sets.length + 1, 
-        weight: isCardio || ex.weightType === 'none' ? null : previousSet?.weight ?? 0, 
-        reps: isCardio ? 30 : previousSet?.reps ?? 10, 
-        completed: true, 
-      }; 
-      return { ...ex, sets: [...ex.sets, newSet] }; 
-    }); 
-    setEditingWorkout({ ...editingWorkout, exercises: updatedExercises }); 
+    const updatedExercises = editingWorkout.exercises.map((ex) => {
+      if (ex.id !== entryId) return ex;
+      const exObj = exerciseMap.get(ex.exerciseId);
+      const currentName = exObj?.name || ex.exerciseNameSnapshot;
+      const isCardio = isCardioExercise(currentName, ex.muscleGroup);
+      const previousSet = ex.sets[ex.sets.length - 1];
+      const newSet: SetEntry = {
+        id: generateId('set'),
+        setNumber: ex.sets.length + 1,
+        weight: isCardio || ex.weightType === 'none' ? null : previousSet?.weight ?? 0,
+        reps: isCardio ? 30 : previousSet?.reps ?? 10,
+        completed: true,
+      };
+      return { ...ex, sets: [...ex.sets, newSet] };
+    });
+    setEditingWorkout({ ...editingWorkout, exercises: updatedExercises });
   };
 
   const handleRemoveSet = (entryId: string, setId: string) => {
     if (!editingWorkout) return;
 
-    const updatedExercises = editingWorkout.exercises.map((ex) => { 
-      if (ex.id !== entryId) return ex; 
-      return { 
-        ...ex, 
-        sets: ex.sets 
-          .filter((set) => set.id !== setId) 
-          .map((set, index) => ({ ...set, setNumber: index + 1 })), 
-      }; 
-    }); 
-    setEditingWorkout({ ...editingWorkout, exercises: updatedExercises }); 
+    const updatedExercises = editingWorkout.exercises.map((ex) => {
+      if (ex.id !== entryId) return ex;
+      return {
+        ...ex,
+        sets: ex.sets
+          .filter((set) => set.id !== setId)
+          .map((set, index) => ({ ...set, setNumber: index + 1 })),
+      };
+    });
+    setEditingWorkout({ ...editingWorkout, exercises: updatedExercises });
   };
 
   const handleTogglePendingExercise = (exerciseId: string) => {
@@ -662,15 +739,15 @@ export const CalendarPage: React.FC = () => {
   const handleRemoveExercise = (entryId: string) => {
     if (!editingWorkout) return;
 
-    const remaining = editingWorkout.exercises.filter( 
-      (ex) => ex.id !== entryId 
-    ); 
-    const groups = Array.from(new Set(remaining.map((ex) => ex.muscleGroup))); 
-    setEditingWorkout({ 
-      ...editingWorkout, 
-      exercises: remaining, 
-      muscleGroups: groups, 
-    }); 
+    const remaining = editingWorkout.exercises.filter(
+      (ex) => ex.id !== entryId
+    );
+    const groups = Array.from(new Set(remaining.map((ex) => ex.muscleGroup)));
+    setEditingWorkout({
+      ...editingWorkout,
+      exercises: remaining,
+      muscleGroups: groups,
+    });
   };
 
   const handleSaveWorkout = async (event: React.FormEvent) => {
@@ -738,6 +815,14 @@ export const CalendarPage: React.FC = () => {
 
   const handleDeleteWorkout = async () => {
     if (!deleteConfirmId) return;
+    const deletedTarget = completedWorkouts.find((w) => w.id === deleteConfirmId) || null;
+    if (deletedTarget) {
+      const clonedDeleted = JSON.parse(JSON.stringify(deletedTarget)) as WorkoutSession;
+      setLastDeletedWorkout(clonedDeleted);
+      try {
+        localStorage.setItem(LAST_DELETED_WORKOUT_KEY, JSON.stringify(clonedDeleted));
+      } catch {}
+    }
     await deleteWorkout(deleteConfirmId);
     setDeleteConfirmId(null);
   };
@@ -746,18 +831,18 @@ export const CalendarPage: React.FC = () => {
     ? 'bg-[hsl(240,5%,7.5%)] border-[hsl(240,4%,16%)]'
     : 'bg-white border-[hsl(40,10%,88%)] shadow-xs';
 
-  const fieldClass = `w-full px-3 py-2 rounded-xl text-sm border focus:outline-none focus:border-[hsl(75,92%,56%)] ${ 
-    isDark 
-      ? 'bg-[hsl(240,5%,11%)] border-[hsl(240,4%,19%)] text-white' 
-      : 'bg-[hsl(40,20%,97.5%)] border-[hsl(40,10%,85%)] text-[hsl(240,10%,9%)]' 
+  const fieldClass = `w-full px-3 py-2 rounded-xl text-sm border focus:outline-none focus:border-[hsl(75,92%,56%)] ${
+    isDark
+      ? 'bg-[hsl(240,5%,11%)] border-[hsl(240,4%,19%)] text-white'
+      : 'bg-[hsl(40,20%,97.5%)] border-[hsl(40,10%,85%)] text-[hsl(240,10%,9%)]'
   }`;
 
   const allowedMuscleGroupsForDay = useMemo(() => {
-    if (selectedDaySchedule) {
-      return selectedDaySchedule.muscleGroups || [];
-    }
-    return [];
-  }, [selectedDaySchedule]);
+    const dayMuscles = selectedDaySchedule?.muscleGroups || [];
+    const editingMuscles = editingWorkout?.muscleGroups || [];
+    const merged = Array.from(new Set<MuscleGroup>([...dayMuscles, ...editingMuscles]));
+    return merged;
+  }, [selectedDaySchedule, editingWorkout]);
 
   const availableForgottenExercises = editingWorkout
     ? exercises.filter((exercise) => {
@@ -1106,13 +1191,52 @@ export const CalendarPage: React.FC = () => {
                     </div>
                   )}
 
+                  {/* Log / Restore workout for ANY selected date when none exists yet */}
+                  {!hasWorkoutsOrPlansOnSelectedDate &&
+                    selectedDaySchedule.workoutType !== 'rest' &&
+                    !selectedDaySchedule.isPostponedRest && (
+                      <div className="space-y-2 pt-1">
+                        <button
+                          type="button"
+                          onClick={() => handleOpenLogOrRestoreWorkout(false)}
+                          className={`w-full py-2 px-3 rounded-xl text-xs font-bold flex items-center justify-center gap-2 transition-colors cursor-pointer ${
+                            isDark
+                              ? 'bg-[hsl(75,92%,56%)]/20 hover:bg-[hsl(75,92%,56%)]/30 text-[hsl(75,92%,56%)] border border-[hsl(75,92%,56%)]/40'
+                              : 'bg-indigo-600 hover:bg-indigo-700 text-white shadow-xs'
+                          }`}
+                        >
+                          <Plus className="w-4 h-4" />
+                          <span>
+                            {lang === 'ar'
+                              ? 'إضافة / تسجيل تمرين لهذا اليوم'
+                              : 'Log Workout for This Date'}
+                          </span>
+                        </button>
+
+                        {lastDeletedWorkout && (
+                          <button
+                            type="button"
+                            onClick={() => handleOpenLogOrRestoreWorkout(true)}
+                            className="w-full py-2 px-3 rounded-xl text-xs font-bold flex items-center justify-center gap-2 transition-colors cursor-pointer bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-400 border border-emerald-500/30"
+                          >
+                            <RotateCcw className="w-3.5 h-3.5 shrink-0" />
+                            <span className="truncate">
+                              {lang === 'ar'
+                                ? `استرجاع (${lastDeletedWorkout.title}) بالتمارين والمجموعات`
+                                : `Restore (${lastDeletedWorkout.title}) + Sets/Reps`}
+                            </span>
+                          </button>
+                        )}
+                      </div>
+                    )}
+
                   {isTodayOrFutureDate && !hasWorkoutsOrPlansOnSelectedDate && selectedDaySchedule.workoutType !== 'rest' && !selectedDaySchedule.isPostponedRest && (
                     <button
                       onClick={handleOpenPlanDay}
                       className={`w-full py-2 px-3 rounded-xl text-xs font-bold flex items-center justify-center gap-2 transition-colors cursor-pointer ${
                         isDark
-                          ? 'bg-[hsl(75,92%,56%)]/20 hover:bg-[hsl(75,92%,56%)]/30 text-[hsl(75,92%,56%)] border border-[hsl(75,92%,56%)]/40'
-                          : 'bg-indigo-600 hover:bg-indigo-700 text-white shadow-xs'
+                          ? 'bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-500/30'
+                          : 'bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200'
                       }`}
                     >
                       <ClipboardList className="w-4 h-4" />
@@ -1140,7 +1264,7 @@ export const CalendarPage: React.FC = () => {
                 <p className="text-[11px] opacity-75">
                   {selectedDaySchedule.isPostponedRest
                     ? (lang === 'ar' ? 'تم تأجيل تمرين هذا اليوم وتحويله لراحة، وتم ترحيل الجدول.' : 'This workout was postponed.')
-                    : (lang === 'ar' ? 'يمكنك إضافة تمرين أو وضع خطة لهذا التاريخ.' : 'You can record or plan a session on this date.')}
+                    : (lang === 'ar' ? 'يمكنك إضافة تمرين أو استرجاع تمرين محذوف مع مجموعاته وعداته لهذا التاريخ.' : 'You can log a workout or restore a deleted one with sets/reps on this date.')}
                 </p>
               </div>
             ) : (
