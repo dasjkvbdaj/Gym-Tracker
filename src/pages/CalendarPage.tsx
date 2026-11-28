@@ -395,10 +395,15 @@ export const CalendarPage: React.FC = () => {
     [selectedCalendarDate, weeklySchedule, currentSplitType, rotationDays, activeSplitData, postponedDates]
   );
 
+  const todayStr = toLocalDateString(new Date());
+
+  const isTodayOrPastDate = useMemo(() => {
+    return selectedCalendarDate <= todayStr;
+  }, [selectedCalendarDate, todayStr]);
+
   const isTodayOrFutureDate = useMemo(() => {
-    const todayStr = toLocalDateString(new Date());
     return selectedCalendarDate >= todayStr;
-  }, [selectedCalendarDate]);
+  }, [selectedCalendarDate, todayStr]);
 
   const hasWorkoutsOrPlansOnSelectedDate = useMemo(() => {
     return selectedDateWorkouts.length > 0;
@@ -497,10 +502,14 @@ export const CalendarPage: React.FC = () => {
     setEditingWorkout(newSession);
   };
 
-  // Opens modal to log a completed workout on ANY selected date (past, today, or future)
+  // Opens modal to log a completed workout ONLY on past or today's dates (never future dates)
   // or restore the last deleted workout with all its exercises, sets, reps, and weights
   const handleOpenLogOrRestoreWorkout = (restoreFromDeleted = false) => {
-    if (!selectedDaySchedule || selectedDaySchedule.workoutType === 'rest') {
+    if (
+      !isTodayOrPastDate ||
+      !selectedDaySchedule ||
+      selectedDaySchedule.workoutType === 'rest'
+    ) {
       return;
     }
 
@@ -619,7 +628,6 @@ export const CalendarPage: React.FC = () => {
     if (targetMuscles.length > 0) {
       setForgottenMuscleFilter(targetMuscles[0]);
     }
-    const todayStr = toLocalDateString(new Date());
     const isPlan = (session.status as string) === 'planned' || session.actualDate > todayStr;
 
     setPendingAddedExerciseIds([]);
@@ -1191,8 +1199,9 @@ export const CalendarPage: React.FC = () => {
                     </div>
                   )}
 
-                  {/* Log / Restore workout for ANY selected date when none exists yet */}
-                  {!hasWorkoutsOrPlansOnSelectedDate &&
+                  {/* Log / Restore workout ONLY for today or past/overdue dates (never future days) */}
+                  {isTodayOrPastDate &&
+                    !hasWorkoutsOrPlansOnSelectedDate &&
                     selectedDaySchedule.workoutType !== 'rest' &&
                     !selectedDaySchedule.isPostponedRest && (
                       <div className="space-y-2 pt-1">
@@ -1264,7 +1273,9 @@ export const CalendarPage: React.FC = () => {
                 <p className="text-[11px] opacity-75">
                   {selectedDaySchedule.isPostponedRest
                     ? (lang === 'ar' ? 'تم تأجيل تمرين هذا اليوم وتحويله لراحة، وتم ترحيل الجدول.' : 'This workout was postponed.')
-                    : (lang === 'ar' ? 'يمكنك إضافة تمرين أو استرجاع تمرين محذوف مع مجموعاته وعداته لهذا التاريخ.' : 'You can log a workout or restore a deleted one with sets/reps on this date.')}
+                    : isTodayOrPastDate
+                    ? (lang === 'ar' ? 'يمكنك إضافة تمرين أو استرجاع تمرين محذوف مع مجموعاته وعداته لهذا التاريخ.' : 'You can log a workout or restore a deleted one with sets/reps on this date.')
+                    : (lang === 'ar' ? 'يمكنك وضع خطة مستقبلية أو تأجيل هذا اليوم.' : 'You can put a plan or postpone this future date.')}
                 </p>
               </div>
             ) : (
