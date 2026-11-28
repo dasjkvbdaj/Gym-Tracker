@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Activity,
   ArrowUpRight,
@@ -38,6 +38,17 @@ import { formatSetPerformance } from '../utils/unitConversion';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db } from '../database/db';
 
+const POSTPONED_DATES_KEY = 'gym_postponed_dates';
+
+const readPostponedDates = (): string[] => {
+  try {
+    const saved = localStorage.getItem(POSTPONED_DATES_KEY);
+    return saved ? JSON.parse(saved) : [];
+  } catch {
+    return [];
+  }
+};
+
 export const Dashboard: React.FC = () => {
   const {
     completedWorkouts,
@@ -59,6 +70,23 @@ export const Dashboard: React.FC = () => {
   const todayStr = toLocalDateString(new Date());
   const todayMeta = getDateMetadata(todayStr);
 
+  const [postponedDates, setPostponedDates] = useState<string[]>(() =>
+    readPostponedDates()
+  );
+
+  useEffect(() => {
+    const syncPostponed = () => {
+      setPostponedDates(readPostponedDates());
+    };
+    syncPostponed();
+    window.addEventListener('storage', syncPostponed);
+    window.addEventListener('focus', syncPostponed);
+    return () => {
+      window.removeEventListener('storage', syncPostponed);
+      window.removeEventListener('focus', syncPostponed);
+    };
+  }, []);
+
   // Active Split Support
   // @ts-ignore
   const activeSplitId = settings.activeSplitId || 'default';
@@ -70,56 +98,79 @@ export const Dashboard: React.FC = () => {
   // @ts-ignore
   const rotationDays = activeSplitData?.daysData || [];
 
-  // Get Today's Schedule info accurately supporting Rotation and Fixed splits
+  // Get Today's Schedule info accurately supporting Rotation, Fixed splits, and Postponed Rest Days
   const getDayScheduleInfoForDate = (dateStr: string) => {
     const meta = getDateMetadata(dateStr);
 
-    if (currentSplitType === 'rotation' && Array.isArray(rotationDays) && rotationDays.length > 0) { 
-      const [y, m, d] = dateStr.split('-').map(Number); 
-      const targetDateObj = new Date(y, m - 1, d); 
-      targetDateObj.setHours(0, 0, 0, 0); 
-      const refDateObj = new Date(2026, 10, 16); 
-      refDateObj.setHours(0, 0, 0, 0); 
-      
-      if (targetDateObj.getTime() < refDateObj.getTime()) { 
-        const standardDaySchedule = weeklySchedule.find((ds) => ds.day === meta.dayOfWeek); 
-        return { 
-          title: standardDaySchedule?.title || (isArabic ? 'تمرين' : 'Workout'), 
-          workoutType: standardDaySchedule?.workoutType || 'strength', 
-          muscleGroups: standardDaySchedule?.muscleGroups || [], 
-          isRotation: false, 
+    if (currentSplitType === 'rotation' && Array.isArray(rotationDays) && rotationDays.length > 0) {
+      const [y, m, d] = dateStr.split('-').map(Number);
+      const targetDateObj = new Date(y, m - 1, d);
+      targetDateObj.setHours(0, 0, 0, 0);
+      const refDateObj = new Date(2026, 10, 16);
+      refDateObj.setHours(0, 0, 0, 0);
+
+      if (targetDateObj.getTime() < refDateObj.getTime()) {
+        const standardDaySchedule = weeklySchedule.find((ds) => ds.day === meta.dayOfWeek);
+        return {
+          title: standardDaySchedule?.title || (isArabic ? 'تمرين' : 'Workout'),
+          workoutType: standardDaySchedule?.workoutType || 'strength',
+          muscleGroups: standardDaySchedule?.muscleGroups || [],
+          isRotation: false,
           isRest: standardDaySchedule?.workoutType === 'rest',
-        }; 
-      } 
-      const diffTime = targetDateObj.getTime() - refDateObj.getTime(); 
-      const diffDays = Math.floor(diffTime / (1000 * 60 * 60 * 24)); 
-      const totalLen = rotationDays.length; 
-      let rotIndex = diffDays % totalLen; 
-      if (rotIndex < 0) rotIndex += totalLen; 
-      const matchedRotDay = rotationDays[rotIndex]; 
-      if (matchedRotDay) { 
-        return { 
-          title: matchedRotDay.isRest ? (isArabic ? 'يوم راحة' : 'Rest Day') : matchedRotDay.title, 
-          workoutType: matchedRotDay.isRest ? 'rest' : 'strength', 
-          muscleGroups: matchedRotDay.muscleGroups || [], 
-          isRotation: true, 
+          isPostponedRest: false,
+        };
+      }
+
+      if (postponedDates.includes(dateStr)) {
+        return {
+          title: isArabic ? 'يوم راحة (مؤجل)' : 'Rest Day (Postponed)',
+          workoutType: 'rest',
+          muscleGroups: [],
+          isRotation: true,
+          isRest: true,
+          isPostponedRest: true,
+        };
+      }
+
+      let shiftOffset = 0;
+      for (const pDate of postponedDates) {
+        if (pDate < dateStr) {
+          shiftOffset++;
+        }
+      }
+
+      const diffTime = targetDateObj.getTime() - refDateObj.getTime();
+      const diffDays = Math.floor(diffTime / (1000 * 60 * 60 * 24)) - shiftOffset;
+      const totalLen = rotationDays.length;
+      let rotIndex = diffDays % totalLen;
+      if (rotIndex < 0) rotIndex += totalLen;
+      const matchedRotDay = rotationDays[rotIndex];
+      if (matchedRotDay) {
+        return {
+          title: matchedRotDay.isRest ? (isArabic ? 'يوم راحة' : 'Rest Day') : matchedRotDay.title,
+          workoutType: matchedRotDay.isRest ? 'rest' : 'strength',
+          muscleGroups: matchedRotDay.muscleGroups || [],
+          isRotation: true,
           isRest: matchedRotDay.isRest,
-        }; 
-      } 
-    } 
-    const standardDaySchedule = weeklySchedule.find((d) => d.day === meta.dayOfWeek); 
-    return { 
-      title: standardDaySchedule?.title || (isArabic ? 'تمرين' : 'Workout'), 
-      workoutType: standardDaySchedule?.workoutType || 'strength', 
-      muscleGroups: standardDaySchedule?.muscleGroups || [], 
-      isRotation: false, 
+          isPostponedRest: false,
+        };
+      }
+    }
+
+    const standardDaySchedule = weeklySchedule.find((d) => d.day === meta.dayOfWeek);
+    return {
+      title: standardDaySchedule?.title || (isArabic ? 'تمرين' : 'Workout'),
+      workoutType: standardDaySchedule?.workoutType || 'strength',
+      muscleGroups: standardDaySchedule?.muscleGroups || [],
+      isRotation: false,
       isRest: standardDaySchedule?.workoutType === 'rest',
-    }; 
+      isPostponedRest: false,
+    };
   };
 
   const todayScheduleInfo = useMemo(
     () => getDayScheduleInfoForDate(todayStr),
-    [todayStr, weeklySchedule, currentSplitType, rotationDays]
+    [todayStr, weeklySchedule, currentSplitType, rotationDays, postponedDates]
   );
 
   const isRestDay = todayScheduleInfo.isRest;
@@ -249,7 +300,7 @@ export const Dashboard: React.FC = () => {
     if (todayScheduleInfo && !todayScheduleInfo.isRest) {
       const standardDay = weeklySchedule.find((d) => d.day === todayMeta.dayOfWeek);
       await startNewWorkout({
-        workoutType: todayScheduleInfo.workoutType,
+        workoutType: todayScheduleInfo.workoutType as 'strength' | 'cardio',
         title: todayScheduleInfo.title,
         muscleGroups: todayScheduleInfo.muscleGroups,
         exerciseIds: standardDay?.assignedExerciseIds || [],
@@ -316,7 +367,9 @@ export const Dashboard: React.FC = () => {
                   </span>
                   <span
                     className={`font-semibold ${
-                      isDark
+                      isRestDay
+                        ? 'text-amber-500'
+                        : isDark
                         ? 'text-[hsl(75,92%,56%)]'
                         : 'text-[hsl(76,78%,42%)]'
                     }`}
