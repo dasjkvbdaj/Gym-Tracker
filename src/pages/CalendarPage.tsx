@@ -15,6 +15,7 @@ import {
   Copy,
   Check,
   RotateCcw,
+  RefreshCw,
 } from 'lucide-react';
 
 import { useGym } from '../context/GymContext';
@@ -47,6 +48,9 @@ import {
 import { formatSetPerformance } from '../utils/unitConversion';
 
 const LAST_DELETED_WORKOUT_KEY = 'gym_last_deleted_workout';
+const ROTATION_OVERRIDES_KEY = 'gym_rotation_date_overrides';
+
+type RotationOverridesMap = Record<string, number>; // dateStr -> 0-based rotationDayIndex
 
 const MONTH_NAMES_EN = [
   'January',
@@ -77,6 +81,13 @@ const MONTH_NAMES_AR = [
   'نوفمبر',
   'ديسمبر',
 ];
+
+const parseDateLocal = (dateStr: string): Date => {
+  const [y, m, d] = dateStr.split('-').map(Number);
+  const dt = new Date(y, (m || 1) - 1, d || 1);
+  dt.setHours(0, 0, 0, 0);
+  return dt;
+};
 
 const getRelativeDateLabel = (
   dateString: string,
@@ -209,6 +220,19 @@ export const CalendarPage: React.FC = () => {
     }
   });
 
+  // State for custom rotation day overrides (anchor dates that shift subsequent days in sequence)
+  const [rotationOverrides, setRotationOverrides] = useState<RotationOverridesMap>(() => {
+    try {
+      const saved = localStorage.getItem(ROTATION_OVERRIDES_KEY);
+      return saved ? (JSON.parse(saved) as RotationOverridesMap) : {};
+    } catch {
+      return {};
+    }
+  });
+
+  // Pop-up modal state for picking a rotation day for the selected date
+  const [isRotationPickerOpen, setIsRotationPickerOpen] = useState(false);
+
   // State for last deleted workout so it can be restored with all exercises, sets, reps, and weights
   const [lastDeletedWorkout, setLastDeletedWorkout] = useState<WorkoutSession | null>(() => {
     try {
@@ -239,13 +263,73 @@ export const CalendarPage: React.FC = () => {
     );
   };
 
+  // Applies a chosen rotation day index (0-based) to `targetDateStr`,
+  // and keeps all following dates advancing sequentially (rotIndex + 1, rotIndex + 2, ...).
+  const handleSelectRotationDayForDate = (targetDateStr: string, chosenRotIndex: number) => {
+    if (!Array.isArray(rotationDays) || rotationDays.length === 0) return;
+
+    const totalLen = rotationDays.length;
+    const normalizedChosen = ((chosenRotIndex % totalLen) + totalLen) % totalLen;
+
+    // Remove any postponement on targetDateStr so the chosen rotation day takes effect
+    const nextPostponed = postponedDates.filter((d) => d !== targetDateStr);
+    setPostponedDates(nextPostponed);
+
+    // Build updated overrides:
+    // Keep overrides strictly before targetDateStr, set override at targetDateStr to normalizedChosen,
+    // and re-anchor any existing overrides strictly after targetDateStr so they don't break the new sequence.
+    const nextOverrides: RotationOverridesMap = {};
+    const targetObj = parseDateLocal(targetDateStr);
+
+    const sortedExistingDates = Object.keys(rotationOverrides).sort();
+    for (const dStr of sortedExistingDates) {
+      if (dStr < targetDateStr) {
+        nextOverrides[dStr] = rotationOverrides[dStr];
+      } else if (dStr > targetDateStr) {
+        const dObj = parseDateLocal(dStr);
+        const daysAfterTarget = Math.round(
+          (dObj.getTime() - targetObj.getTime()) / (1000 * 60 * 60 * 24)
+        );
+        // Shift offset between targetDateStr and dStr (excluding targetDateStr)
+        let shiftBetween = 0;
+        for (const pDate of nextPostponed) {
+          if (pDate > targetDateStr && pDate < dStr) {
+            shiftBetween++;
+          }
+        }
+        let seqIdx = (normalizedChosen + daysAfterTarget - shiftBetween) % totalLen;
+        if (seqIdx < 0) seqIdx += totalLen;
+        nextOverrides[dStr] = seqIdx;
+      }
+    }
+
+    nextOverrides[targetDateStr] = normalizedChosen;
+
+    setRotationOverrides(nextOverrides);
+    try {
+      localStorage.setItem('gym_postponed_dates', JSON.stringify(nextPostponed));
+      localStorage.setItem(ROTATION_OVERRIDES_KEY, JSON.stringify(nextOverrides));
+    } catch {}
+
+    setIsRotationPickerOpen(false);
+    const chosenDayObj = rotationDays[normalizedChosen];
+    const dayLabel = chosenDayObj?.isRest
+      ? (lang === 'ar' ? 'يوم راحة' : 'Rest Day')
+      : chosenDayObj?.title || `Day ${normalizedChosen + 1}`;
+
+    showToast(
+      lang === 'ar'
+        ? `تم تعيين Day ${normalizedChosen + 1} (${dayLabel}) لهذا اليوم وترحيل الأيام التالية بالتسلسل`
+        : `Set Day ${normalizedChosen + 1} (${dayLabel}) & shifted following days in sequence`,
+      'success'
+    );
+  };
+
   const getDayScheduleInfoForDate = (dateStr: string) => {
     const meta = getDateMetadata(dateStr);
 
     if (currentSplitType === 'rotation' && Array.isArray(rotationDays) && rotationDays.length > 0) {
-      const [y, m, d] = dateStr.split('-').map(Number);
-      const targetDateObj = new Date(y, m - 1, d);
-      targetDateObj.setHours(0, 0, 0, 0);
+      const targetDateObj = parseDateLocal(dateStr);
       const refDateObj = new Date(2026, 10, 16);
       refDateObj.setHours(0, 0, 0, 0);
 
@@ -257,6 +341,7 @@ export const CalendarPage: React.FC = () => {
           muscleGroups: standardDaySchedule?.muscleGroups || [],
           isRotation: false,
           rotationDayNumber: null,
+          rotationDayIndex: null,
           isPostponedRest: false,
         };
       }
@@ -269,23 +354,51 @@ export const CalendarPage: React.FC = () => {
           muscleGroups: [],
           isRotation: true,
           rotationDayNumber: null,
+          rotationDayIndex: null,
           isPostponedRest: true,
         };
       }
 
-      // Count how many postponed dates occurred strictly before `dateStr` to shift subsequent rotation
-      let shiftOffset = 0;
-      for (const pDate of postponedDates) {
-        if (pDate < dateStr) {
-          shiftOffset++;
+      const totalLen = rotationDays.length;
+      let rotIndex: number;
+
+      // Check if there is a custom rotation override on or before `dateStr`
+      const applicableOverrideDates = Object.keys(rotationOverrides)
+        .filter((dStr) => dStr <= dateStr)
+        .sort();
+
+      if (applicableOverrideDates.length > 0) {
+        const latestAnchorDateStr = applicableOverrideDates[applicableOverrideDates.length - 1];
+        const anchorIndex = rotationOverrides[latestAnchorDateStr];
+        const anchorDateObj = parseDateLocal(latestAnchorDateStr);
+        const daysSinceAnchor = Math.round(
+          (targetDateObj.getTime() - anchorDateObj.getTime()) / (1000 * 60 * 60 * 24)
+        );
+
+        let shiftOffsetAfterAnchor = 0;
+        for (const pDate of postponedDates) {
+          if (pDate > latestAnchorDateStr && pDate < dateStr) {
+            shiftOffsetAfterAnchor++;
+          }
         }
+
+        rotIndex = (anchorIndex + daysSinceAnchor - shiftOffsetAfterAnchor) % totalLen;
+        if (rotIndex < 0) rotIndex += totalLen;
+      } else {
+        // Default rotation calculation from reference date
+        let shiftOffset = 0;
+        for (const pDate of postponedDates) {
+          if (pDate < dateStr) {
+            shiftOffset++;
+          }
+        }
+
+        const diffTime = targetDateObj.getTime() - refDateObj.getTime();
+        const diffDays = Math.floor(diffTime / (1000 * 60 * 60 * 24)) - shiftOffset;
+        rotIndex = diffDays % totalLen;
+        if (rotIndex < 0) rotIndex += totalLen;
       }
 
-      const diffTime = targetDateObj.getTime() - refDateObj.getTime();
-      const diffDays = Math.floor(diffTime / (1000 * 60 * 60 * 24)) - shiftOffset;
-      const totalLen = rotationDays.length;
-      let rotIndex = diffDays % totalLen;
-      if (rotIndex < 0) rotIndex += totalLen;
       const matchedRotDay = rotationDays[rotIndex];
       if (matchedRotDay) {
         return {
@@ -294,6 +407,7 @@ export const CalendarPage: React.FC = () => {
           muscleGroups: matchedRotDay.muscleGroups || [],
           isRotation: true,
           rotationDayNumber: rotIndex + 1,
+          rotationDayIndex: rotIndex,
           isPostponedRest: false,
         };
       }
@@ -311,6 +425,7 @@ export const CalendarPage: React.FC = () => {
       muscleGroups: standardDaySchedule?.muscleGroups || [],
       isRotation: false,
       rotationDayNumber: null,
+      rotationDayIndex: null,
       isPostponedRest: false,
     };
   };
@@ -392,7 +507,15 @@ export const CalendarPage: React.FC = () => {
 
   const selectedDaySchedule = useMemo(
     () => getDayScheduleInfoForDate(selectedCalendarDate),
-    [selectedCalendarDate, weeklySchedule, currentSplitType, rotationDays, activeSplitData, postponedDates]
+    [
+      selectedCalendarDate,
+      weeklySchedule,
+      currentSplitType,
+      rotationDays,
+      activeSplitData,
+      postponedDates,
+      rotationOverrides,
+    ]
   );
 
   const todayStr = toLocalDateString(new Date());
@@ -1178,11 +1301,12 @@ export const CalendarPage: React.FC = () => {
                     <strong>{selectedDaySchedule.title}</strong>
                   </p>
 
-                  {/* Postpone / Shift Button */}
+                  {/* Rotation Action Buttons: 1) Postpone, 2) Change/Pick Rotation Day, 3) Put a Plan */}
                   {currentSplitType === 'rotation' && (
-                    <div className="pt-1">
+                    <div className="space-y-2 pt-1">
                       {selectedDaySchedule.isPostponedRest ? (
                         <button
+                          type="button"
                           onClick={() => handleTogglePostpone(selectedCalendarDate)}
                           className="w-full py-2 px-3 rounded-xl text-xs font-bold flex items-center justify-center gap-2 transition-colors cursor-pointer bg-amber-500/20 hover:bg-amber-500/30 text-amber-400 border border-amber-500/40"
                         >
@@ -1190,12 +1314,33 @@ export const CalendarPage: React.FC = () => {
                         </button>
                       ) : selectedDaySchedule.workoutType !== 'rest' ? (
                         <button
+                          type="button"
                           onClick={() => handleTogglePostpone(selectedCalendarDate)}
                           className="w-full py-2 px-3 rounded-xl text-xs font-bold flex items-center justify-center gap-2 transition-colors cursor-pointer bg-amber-500/15 hover:bg-amber-500/25 text-amber-500 border border-amber-500/30"
                         >
                           <span>{lang === 'ar' ? '🔄 تأجيل تمرين اليوم وجعله راحة (ترحيل الجدول)' : '🔄 Postpone Today & Make Rest'}</span>
                         </button>
                       ) : null}
+
+                      {/* Third Button: Pick / Change Rotation Day for this date and shift subsequent days in sequence */}
+                      {isTodayOrFutureDate && Array.isArray(rotationDays) && rotationDays.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => setIsRotationPickerOpen(true)}
+                          className={`w-full py-2 px-3 rounded-xl text-xs font-bold flex items-center justify-center gap-2 transition-colors cursor-pointer ${
+                            isDark
+                              ? 'bg-cyan-500/15 hover:bg-cyan-500/25 text-cyan-300 border border-cyan-500/35'
+                              : 'bg-cyan-50 hover:bg-cyan-100 text-cyan-800 border border-cyan-200'
+                          }`}
+                        >
+                          <RefreshCw className="w-3.5 h-3.5" />
+                          <span>
+                            {lang === 'ar'
+                              ? 'اختيار / تغيير يوم الـ Rotation لهذا اليوم'
+                              : 'Change / Pick Rotation Day'}
+                          </span>
+                        </button>
+                      )}
                     </div>
                   )}
 
@@ -1241,6 +1386,7 @@ export const CalendarPage: React.FC = () => {
 
                   {isTodayOrFutureDate && !hasWorkoutsOrPlansOnSelectedDate && selectedDaySchedule.workoutType !== 'rest' && !selectedDaySchedule.isPostponedRest && (
                     <button
+                      type="button"
                       onClick={handleOpenPlanDay}
                       className={`w-full py-2 px-3 rounded-xl text-xs font-bold flex items-center justify-center gap-2 transition-colors cursor-pointer ${
                         isDark
@@ -1275,7 +1421,7 @@ export const CalendarPage: React.FC = () => {
                     ? (lang === 'ar' ? 'تم تأجيل تمرين هذا اليوم وتحويله لراحة، وتم ترحيل الجدول.' : 'This workout was postponed.')
                     : isTodayOrPastDate
                     ? (lang === 'ar' ? 'يمكنك إضافة تمرين أو استرجاع تمرين محذوف مع مجموعاته وعداته لهذا التاريخ.' : 'You can log a workout or restore a deleted one with sets/reps on this date.')
-                    : (lang === 'ar' ? 'يمكنك وضع خطة مستقبلية أو تأجيل هذا اليوم.' : 'You can put a plan or postpone this future date.')}
+                    : (lang === 'ar' ? 'يمكنك وضع خطة مستقبلية أو تغيير/تأجيل هذا اليوم.' : 'You can put a plan, pick a rotation day, or postpone this future date.')}
                 </p>
               </div>
             ) : (
@@ -1517,6 +1663,111 @@ export const CalendarPage: React.FC = () => {
           </div>
         </div>
       </div>
+
+      {/* Rotation Day Picker Pop-up Modal */}
+      {isRotationPickerOpen && Array.isArray(rotationDays) && rotationDays.length > 0 && (
+        <div
+          className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setIsRotationPickerOpen(false);
+          }}
+        >
+          <div
+            className={`w-full max-w-md rounded-2xl border p-5 space-y-4 shadow-2xl ${
+              isDark
+                ? 'bg-[hsl(240,5%,8.5%)] border-gray-700 text-white'
+                : 'bg-white border-slate-200 text-slate-900'
+            }`}
+          >
+            <div className="flex items-center justify-between border-b border-inherit pb-3">
+              <div>
+                <h3 className="font-display font-bold text-base">
+                  {lang === 'ar'
+                    ? 'اختر يوم التمرين (Rotation Day)'
+                    : 'Choose Rotation Day'}
+                </h3>
+                <p className={`text-xs mt-0.5 ${isDark ? 'text-gray-400' : 'text-slate-500'}`}>
+                  {formatFullDate(selectedCalendarDate, lang)} —{' '}
+                  {lang === 'ar'
+                    ? 'ستسير الأيام التالية بالترتيب الدوري تلقائياً'
+                    : 'Following days will continue in sequence'}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsRotationPickerOpen(false)}
+                className="p-1.5 rounded-lg hover:bg-gray-500/10 cursor-pointer"
+                aria-label="Close rotation picker"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="space-y-2 max-h-[60vh] overflow-y-auto pr-1">
+              {rotationDays.map((rotDay: any, idx: number) => {
+                const isCurrent = selectedDaySchedule.rotationDayIndex === idx;
+                const musclesLabel = rotDay.isRest
+                  ? (lang === 'ar' ? 'يوم راحة (Rest Day)' : 'Rest Day')
+                  : (rotDay.muscleGroups || [])
+                      .map((mg: MuscleGroup) => translateMuscleGroup(mg, lang))
+                      .join(' + ');
+
+                return (
+                  <button
+                    key={rotDay.id || idx}
+                    type="button"
+                    onClick={() => handleSelectRotationDayForDate(selectedCalendarDate, idx)}
+                    className={`w-full p-3.5 rounded-xl border text-start flex items-center justify-between gap-3 transition-all cursor-pointer ${
+                      isCurrent
+                        ? isDark
+                          ? 'bg-[hsl(75,92%,56%)]/15 border-[hsl(75,92%,56%)]'
+                          : 'bg-indigo-50 border-indigo-500'
+                        : isDark
+                        ? 'bg-[hsl(240,5%,12%)] border-[hsl(240,4%,20%)] hover:border-gray-500'
+                        : 'bg-slate-50 border-slate-200 hover:border-indigo-300'
+                    }`}
+                  >
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <span
+                          className={`text-xs font-mono-num font-bold px-2 py-0.5 rounded ${
+                            isDark
+                              ? 'bg-[hsl(75,92%,56%)]/20 text-[hsl(75,92%,56%)]'
+                              : 'bg-indigo-100 text-indigo-700'
+                          }`}
+                        >
+                          D{idx + 1}
+                        </span>
+                        <span className="text-sm font-bold">
+                          {rotDay.isRest
+                            ? (lang === 'ar' ? 'يوم راحة' : 'Rest Day')
+                            : rotDay.title || `Day ${idx + 1}`}
+                        </span>
+                      </div>
+                      <p className={`text-xs mt-1 ${isDark ? 'text-gray-400' : 'text-slate-600'}`}>
+                        {musclesLabel}
+                      </p>
+                    </div>
+                    {isCurrent && (
+                      <Check className={`w-4 h-4 shrink-0 ${isDark ? 'text-[hsl(75,92%,56%)]' : 'text-indigo-600'}`} />
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="pt-2 border-t border-inherit flex justify-end">
+              <button
+                type="button"
+                onClick={() => setIsRotationPickerOpen(false)}
+                className="px-4 py-2 rounded-xl border text-xs font-semibold cursor-pointer"
+              >
+                {lang === 'ar' ? 'إلغاء' : 'Cancel'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {editingWorkout && (
         <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-3 overflow-y-auto">
