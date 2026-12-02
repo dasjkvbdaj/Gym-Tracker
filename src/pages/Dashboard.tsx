@@ -34,11 +34,13 @@ import {
   translateMuscleGroup,
   UI_TEXT,
 } from '../utils/i18n';
+import { MuscleGroup } from '../types/workout';
 import { formatSetPerformance } from '../utils/unitConversion';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db } from '../database/db';
 
 const POSTPONED_DATES_KEY = 'gym_postponed_dates';
+const ROTATION_OVERRIDES_KEY = 'gym_rotation_day_overrides';
 
 const readPostponedDates = (): string[] => {
   try {
@@ -46,6 +48,15 @@ const readPostponedDates = (): string[] => {
     return saved ? JSON.parse(saved) : [];
   } catch {
     return [];
+  }
+};
+
+const readRotationOverrides = (): Record<string, number> => {
+  try {
+    const saved = localStorage.getItem(ROTATION_OVERRIDES_KEY);
+    return saved ? JSON.parse(saved) : {};
+  } catch {
+    return {};
   }
 };
 
@@ -73,10 +84,14 @@ export const Dashboard: React.FC = () => {
   const [postponedDates, setPostponedDates] = useState<string[]>(() =>
     readPostponedDates()
   );
+  const [rotationOverrides, setRotationOverrides] = useState<Record<string, number>>(() =>
+    readRotationOverrides()
+  );
 
   useEffect(() => {
     const syncPostponed = () => {
       setPostponedDates(readPostponedDates());
+      setRotationOverrides(readRotationOverrides());
     };
     syncPostponed();
     window.addEventListener('storage', syncPostponed);
@@ -90,11 +105,14 @@ export const Dashboard: React.FC = () => {
   // Active Split Support
   // @ts-ignore
   const activeSplitId = settings.activeSplitId || 'default';
-  // @ts-ignore
-  const currentSplitType = settings.activeSplitType || 'fixed';
   const savedSplits = useLiveQuery(() => db.workoutSplits.toArray(), [], []) || [];
   // @ts-ignore
   const activeSplitData = savedSplits.find(s => s.id === activeSplitId);
+  const currentSplitType =
+    activeSplitId === 'default'
+      ? 'fixed'
+      : // @ts-ignore
+        activeSplitData?.type || settings.activeSplitType || 'fixed';
   // @ts-ignore
   const rotationDays = activeSplitData?.daysData || [];
 
@@ -132,24 +150,55 @@ export const Dashboard: React.FC = () => {
         };
       }
 
-      let shiftOffset = 0;
-      for (const pDate of postponedDates) {
-        if (pDate < dateStr) {
-          shiftOffset++;
+      const totalLen = rotationDays.length;
+      let latestOverrideDate: string | null = null;
+      let latestOverrideIndex: number | null = null;
+
+      for (const [ovDate, ovIdx] of Object.entries(rotationOverrides)) {
+        if (ovDate <= dateStr && (!latestOverrideDate || ovDate > latestOverrideDate)) {
+          latestOverrideDate = ovDate;
+          latestOverrideIndex = ovIdx;
         }
       }
 
-      const diffTime = targetDateObj.getTime() - refDateObj.getTime();
-      const diffDays = Math.floor(diffTime / (1000 * 60 * 60 * 24)) - shiftOffset;
-      const totalLen = rotationDays.length;
-      let rotIndex = diffDays % totalLen;
-      if (rotIndex < 0) rotIndex += totalLen;
+      let rotIndex: number;
+      if (latestOverrideDate !== null && latestOverrideIndex !== null) {
+        const [oy, om, od] = latestOverrideDate.split('-').map(Number);
+        const ovDateObj = new Date(oy, om - 1, od);
+        ovDateObj.setHours(0, 0, 0, 0);
+        const daysSinceOverride = Math.floor(
+          (targetDateObj.getTime() - ovDateObj.getTime()) / (1000 * 60 * 60 * 24)
+        );
+        let shiftSinceOverride = 0;
+        for (const pDate of postponedDates) {
+          if (pDate > latestOverrideDate && pDate < dateStr) {
+            shiftSinceOverride++;
+          }
+        }
+        rotIndex = (((latestOverrideIndex + daysSinceOverride - shiftSinceOverride) % totalLen) + totalLen) % totalLen;
+      } else {
+        let shiftOffset = 0;
+        for (const pDate of postponedDates) {
+          if (pDate < dateStr) {
+            shiftOffset++;
+          }
+        }
+
+        const diffTime = targetDateObj.getTime() - refDateObj.getTime();
+        const diffDays = Math.floor(diffTime / (1000 * 60 * 60 * 24)) - shiftOffset;
+        rotIndex = ((diffDays % totalLen) + totalLen) % totalLen;
+      }
+
       const matchedRotDay = rotationDays[rotIndex];
       if (matchedRotDay) {
+        const groups = (matchedRotDay.muscleGroups || []) as MuscleGroup[];
+        const musclesLabel = groups.map((mg) => translateMuscleGroup(mg, lang)).join(' + ');
         return {
-          title: matchedRotDay.isRest ? (isArabic ? 'يوم راحة' : 'Rest Day') : matchedRotDay.title,
+          title: matchedRotDay.isRest
+            ? (isArabic ? 'يوم راحة' : 'Rest Day')
+            : `Day ${rotIndex + 1}${musclesLabel ? ` (${musclesLabel})` : ''}`,
           workoutType: matchedRotDay.isRest ? 'rest' : 'strength',
-          muscleGroups: matchedRotDay.muscleGroups || [],
+          muscleGroups: groups,
           isRotation: true,
           isRest: matchedRotDay.isRest,
           isPostponedRest: false,
@@ -170,7 +219,7 @@ export const Dashboard: React.FC = () => {
 
   const todayScheduleInfo = useMemo(
     () => getDayScheduleInfoForDate(todayStr),
-    [todayStr, weeklySchedule, currentSplitType, rotationDays, postponedDates]
+    [todayStr, weeklySchedule, currentSplitType, rotationDays, activeSplitId, activeSplitData, postponedDates, rotationOverrides, lang]
   );
 
   const isRestDay = todayScheduleInfo.isRest;
@@ -187,6 +236,14 @@ export const Dashboard: React.FC = () => {
     () => completedWorkouts.filter((w) => (w.status as string) !== 'planned'),
     [completedWorkouts]
   );
+
+  const hasCompletedWorkoutToday = useMemo(
+    () => actualCompletedWorkouts.some((w) => w.actualDate === todayStr),
+    [actualCompletedWorkouts, todayStr]
+  );
+
+  const isStartWorkoutButtonDisabled =
+    (isRestDay && !todayCalendarPlan) || hasCompletedWorkoutToday;
 
   const weekRange = useMemo(
     () => getCurrentWeekRange(new Date()),
@@ -281,6 +338,10 @@ export const Dashboard: React.FC = () => {
       return;
     }
 
+    if (hasCompletedWorkoutToday || (isRestDay && !todayCalendarPlan)) {
+      return;
+    }
+
     if (todayCalendarPlan) {
       await startNewWorkout({
         workoutType: todayCalendarPlan.workoutType,
@@ -290,10 +351,6 @@ export const Dashboard: React.FC = () => {
         actualDate: todayStr,
         plannedWorkoutId: todayCalendarPlan.id,
       } as Parameters<typeof startNewWorkout>[0]);
-      return;
-    }
-
-    if (isRestDay) {
       return;
     }
 
@@ -392,9 +449,9 @@ export const Dashboard: React.FC = () => {
             ) : (
               <button
                 onClick={handleStartTodayPlan}
-                disabled={isRestDay && !todayCalendarPlan}
+                disabled={isStartWorkoutButtonDisabled}
                 className={`w-full sm:w-auto px-5 py-3 rounded-xl font-display font-bold text-sm flex items-center justify-center gap-2 shadow-lg transition-all cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed ${
-                  isRestDay && !todayCalendarPlan
+                  isStartWorkoutButtonDisabled
                     ? isDark
                       ? 'bg-[hsl(240,5%,15%)] text-gray-400 border border-[hsl(240,4%,22%)] shadow-none'
                       : 'bg-slate-200 text-slate-500 border border-slate-300 shadow-none'
@@ -622,9 +679,9 @@ export const Dashboard: React.FC = () => {
           <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
             <button
               onClick={handleStartTodayPlan}
-              disabled={isRestDay && !todayCalendarPlan}
+              disabled={isStartWorkoutButtonDisabled}
               className={`px-5 py-2.5 rounded-xl font-display font-semibold text-sm flex items-center gap-2 shadow-md cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
-                isRestDay && !todayCalendarPlan
+                isStartWorkoutButtonDisabled
                   ? 'bg-gray-500/20 text-gray-400 cursor-not-allowed shadow-none'
                   : isDark
                   ? 'bg-[hsl(75,92%,56%)] hover:bg-[hsl(75,92%,50%)] text-[hsl(240,10%,9%)]'
