@@ -73,6 +73,7 @@ export const StartWorkout: React.FC = () => {
   const [pickerMuscleFilter, setPickerMuscleFilter] = useState<MuscleGroup | 'ALL'>('ALL');
   const [pickerSearch, setPickerSearch] = useState('');
   const [isCancelConfirmOpen, setIsCancelConfirmOpen] = useState(false);
+  const [isFinishing, setIsFinishing] = useState(false);
 
   const [showQuickCreateEx, setShowQuickCreateEx] = useState(false);
   const [newExName, setNewExName] = useState('');
@@ -286,7 +287,7 @@ export const StartWorkout: React.FC = () => {
   };
 
   const handleFinishSession = async () => {
-    if (!activeWorkout) return;
+    if (!activeWorkout || isFinishing) return;
 
     if (activeWorkout.exercises.length === 0) {
       showToast(
@@ -295,8 +296,22 @@ export const StartWorkout: React.FC = () => {
       );
       return;
     }
-    await finishActiveWorkout();
-    setCurrentSection('dashboard');
+
+    setIsFinishing(true);
+    try {
+      const saved = await finishActiveWorkout();
+      if (saved) {
+        setCurrentSection('dashboard');
+      }
+    } catch (err) {
+      console.error('Error finishing workout:', err);
+      showToast(
+        lang === 'ar' ? 'حدث خطأ أثناء حفظ التمرين.' : 'Failed to save workout.',
+        'error'
+      );
+    } finally {
+      setIsFinishing(false);
+    }
   };
 
   const filteredLibraryExercises = useMemo(() => {
@@ -544,7 +559,8 @@ export const StartWorkout: React.FC = () => {
           <div className="flex items-center gap-2.5 self-stretch sm:self-auto">
             <button
               onClick={() => setIsCancelConfirmOpen(true)}
-              className={`px-3.5 py-2.5 rounded-xl text-xs font-semibold border transition-colors cursor-pointer ${
+              disabled={isFinishing}
+              className={`px-3.5 py-2.5 rounded-xl text-xs font-semibold border transition-colors cursor-pointer disabled:opacity-50 ${
                 isDark
                   ? 'bg-[hsl(240,5%,11%)] border-red-500/30 text-red-400 hover:bg-red-500/10'
                   : 'bg-red-50 border-red-200 text-red-600 hover:bg-red-100'
@@ -554,7 +570,8 @@ export const StartWorkout: React.FC = () => {
             </button>
             <button
               onClick={handleFinishSession}
-              className={`flex-1 sm:flex-initial px-5 py-2.5 rounded-xl font-display font-bold text-sm flex items-center justify-center gap-2 shadow-lg transition-all cursor-pointer ${
+              disabled={isFinishing}
+              className={`flex-1 sm:flex-initial px-5 py-2.5 rounded-xl font-display font-bold text-sm flex items-center justify-center gap-2 shadow-lg transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
                 isDark
                   ? 'bg-[hsl(75,92%,56%)] hover:bg-[hsl(75,92%,50%)] text-[hsl(240,10%,9%)] shadow-[hsl(75,92%,56%)]/20'
                   : 'bg-[hsl(76,78%,42%)] hover:bg-[hsl(76,78%,37%)] text-white shadow-[hsl(76,78%,42%)]/20'
@@ -1101,7 +1118,8 @@ export const StartWorkout: React.FC = () => {
           <button
             type="button"
             onClick={handleFinishSession}
-            className={`w-full sm:w-auto px-6 py-3.5 rounded-xl font-display font-bold text-sm flex items-center justify-center gap-2 shadow-lg transition-all cursor-pointer ${
+            disabled={isFinishing}
+            className={`w-full sm:w-auto px-6 py-3.5 rounded-xl font-display font-bold text-sm flex items-center justify-center gap-2 shadow-lg transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
               isDark
                 ? 'bg-[hsl(75,92%,56%)] hover:bg-[hsl(75,92%,50%)] text-[hsl(240,10%,9%)] shadow-[hsl(75,92%,56%)]/20'
                 : 'bg-[hsl(76,78%,42%)] hover:bg-[hsl(76,78%,37%)] text-white shadow-[hsl(76,78%,42%)]/20'
