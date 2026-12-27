@@ -42,7 +42,6 @@ export const ProgressPage: React.FC = () => {
   const [muscleFilter, setMuscleFilter] = useState<MuscleGroup | 'ALL'>('ALL');
   const [timeframe, setTimeframe] = useState<'all' | 'month' | 'week'>('all');
 
-  // Determine which exercises have recorded history
   const exercisesWithHistoryCounts = useMemo(() => {
     const map = new Map<string, number>();
     for (const w of completedWorkouts) {
@@ -53,7 +52,6 @@ export const ProgressPage: React.FC = () => {
     return map;
   }, [completedWorkouts]);
 
-  // Filter exercises: Must match muscle filter AND have at least 1 recorded session (> 0 sessions)
   const filteredExercises = useMemo(() => {
     return exercises
       .filter((ex) => {
@@ -69,7 +67,6 @@ export const ProgressPage: React.FC = () => {
       });
   }, [exercises, muscleFilter, exercisesWithHistoryCounts]);
 
-  // Ensure a valid exercise is selected when filter changes or exercises load
   useEffect(() => {
     if (filteredExercises.length > 0) {
       const hasCurrentValid = filteredExercises.some((e) => e.id === selectedProgressExerciseId);
@@ -116,7 +113,8 @@ export const ProgressPage: React.FC = () => {
             rec.bestWeightSet.weight,
             rec.weightType,
             rec.bestWeightSet.reps,
-            lang
+            lang,
+            rec.bestWeightSet.timeUnit
           )
         : '—';
 
@@ -148,7 +146,6 @@ export const ProgressPage: React.FC = () => {
           </p>
         </div>
 
-        {/* Timeframe Selector */}
         <div
           className={`inline-flex rounded-xl p-1 border self-start sm:self-auto ${
             isDark
@@ -190,7 +187,6 @@ export const ProgressPage: React.FC = () => {
             : 'bg-white border-[hsl(40,10%,88%)] shadow-2xs'
         }`}
       >
-        {/* Muscle Group Filter Pills */}
         <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
           <button
             onClick={() => setMuscleFilter('ALL')}
@@ -225,7 +221,6 @@ export const ProgressPage: React.FC = () => {
           ))}
         </div>
 
-        {/* Exercise Selector Dropdown */}
         <div className="flex flex-col sm:flex-row sm:items-center gap-3">
           <label htmlFor="progress-exercise-select" className="text-xs font-semibold shrink-0">
             {lang === 'ar' ? 'اختر التمرين للمقارنة:' : 'Select Exercise:'}
@@ -259,7 +254,6 @@ export const ProgressPage: React.FC = () => {
         </div>
       </div>
 
-      {/* IF NO SESSIONS FOR SELECTED EXERCISE */}
       {!activeExercise || !progressSummary || progressSummary.totalSessions === 0 ? (
         <div
           className={`p-10 rounded-2xl border border-dashed text-center space-y-3 ${
@@ -280,15 +274,14 @@ export const ProgressPage: React.FC = () => {
         </div>
       ) : (
         <>
-          {/* TOP SUMMARY CARDS (2 Cards for Cardio, 4 Cards for Strength/Bodyweight) */}
+          {/* TOP SUMMARY CARDS */}
           <div
             className={`grid gap-3.5 sm:gap-4 ${
-              progressSummary.isCardio
+              progressSummary.isCardio || progressSummary.isTimeOnly
                 ? 'grid-cols-1 sm:grid-cols-2'
                 : 'grid-cols-2 lg:grid-cols-4'
             }`}
           >
-            {/* Best Weight / Duration Card */}
             <div
               className={`p-4 sm:p-5 rounded-xl border ${
                 isDark
@@ -302,6 +295,10 @@ export const ProgressPage: React.FC = () => {
                     ? lang === 'ar'
                       ? 'أقصى مدة تمرين'
                       : 'Max Duration'
+                    : progressSummary.isTimeOnly
+                    ? lang === 'ar'
+                      ? 'أفضل وقت مسجل'
+                      : 'Best Time'
                     : lang === 'ar'
                     ? 'أعلى وزن مسجل'
                     : 'Best Recorded Weight'}
@@ -321,6 +318,16 @@ export const ProgressPage: React.FC = () => {
                   ? `${progressSummary.bestRepsRecord?.reps || 0} ${
                       lang === 'ar' ? 'دقيقة' : 'mins'
                     }`
+                  : progressSummary.isTimeOnly
+                  ? progressSummary.bestRepsRecord
+                    ? formatSetPerformance(
+                        null,
+                        'time',
+                        progressSummary.bestRepsRecord.reps,
+                        lang,
+                        progressSummary.bestRepsRecord.timeUnit
+                      )
+                    : '—'
                   : progressSummary.bestWeightRecord
                   ? formatOriginalWeight(
                       progressSummary.bestWeightRecord.weight,
@@ -329,7 +336,7 @@ export const ProgressPage: React.FC = () => {
                     )
                   : '—'}
               </div>
-              {progressSummary.bestWeightRecord && !progressSummary.isCardio && (
+              {progressSummary.bestWeightRecord && !progressSummary.isCardio && !progressSummary.isTimeOnly && (
                 <p className="text-[11px] text-gray-400 mt-1 font-mono-num">
                   × {progressSummary.bestWeightRecord.reps}{' '}
                   {lang === 'ar' ? 'عدات' : 'reps'} (
@@ -338,8 +345,7 @@ export const ProgressPage: React.FC = () => {
               )}
             </div>
 
-            {/* Best Reps Card (Hidden for Cardio) */}
-            {!progressSummary.isCardio && (
+            {!progressSummary.isCardio && !progressSummary.isTimeOnly && (
               <div
                 className={`p-4 sm:p-5 rounded-xl border ${
                   isDark
@@ -372,8 +378,7 @@ export const ProgressPage: React.FC = () => {
               </div>
             )}
 
-            {/* Most Recent Performance (Hidden for Cardio) */}
-            {!progressSummary.isCardio && (
+            {!progressSummary.isCardio && !progressSummary.isTimeOnly && (
               <div
                 className={`p-4 sm:p-5 rounded-xl border ${
                   isDark
@@ -395,7 +400,8 @@ export const ProgressPage: React.FC = () => {
                         progressSummary.currentSession.bestWeightSet.weight,
                         progressSummary.currentSession.weightType,
                         progressSummary.currentSession.bestWeightSet.reps,
-                        lang
+                        lang,
+                        progressSummary.currentSession.bestWeightSet.timeUnit
                       )
                     : '—'}
                 </div>
@@ -407,7 +413,6 @@ export const ProgressPage: React.FC = () => {
               </div>
             )}
 
-            {/* Workout Frequency */}
             <div
               className={`p-4 sm:p-5 rounded-xl border ${
                 isDark
@@ -434,8 +439,7 @@ export const ProgressPage: React.FC = () => {
             </div>
           </div>
 
-          {/* SESSION COMPARISON SPOTLIGHT (Hidden for Cardio) */}
-          {!progressSummary.isCardio && (
+          {!progressSummary.isCardio && !progressSummary.isTimeOnly && (
             <div
               className={`rounded-2xl border p-5 sm:p-6 ${
                 isDark
@@ -454,7 +458,6 @@ export const ProgressPage: React.FC = () => {
                 </div>
               </div>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-4">
-                {/* Previous Session */}
                 <div
                   className={`p-4 rounded-xl border ${
                     isDark
@@ -479,7 +482,8 @@ export const ProgressPage: React.FC = () => {
                           progressSummary.previousSession.bestWeightSet.weight,
                           progressSummary.previousSession.weightType,
                           progressSummary.previousSession.bestWeightSet.reps,
-                          lang
+                          lang,
+                          progressSummary.previousSession.bestWeightSet.timeUnit
                         )}
                       </div>
                     </div>
@@ -490,7 +494,6 @@ export const ProgressPage: React.FC = () => {
                   )}
                 </div>
 
-                {/* Current Session */}
                 <div
                   className={`p-4 rounded-xl border ${
                     isDark
@@ -524,7 +527,8 @@ export const ProgressPage: React.FC = () => {
                           progressSummary.currentSession.bestWeightSet.weight,
                           progressSummary.currentSession.weightType,
                           progressSummary.currentSession.bestWeightSet.reps,
-                          lang
+                          lang,
+                          progressSummary.currentSession.bestWeightSet.timeUnit
                         )}
                       </div>
                     </div>
@@ -536,7 +540,7 @@ export const ProgressPage: React.FC = () => {
 
           {/* CHARTS */}
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-            {!progressSummary.isBodyweightOnly && !progressSummary.isCardio && (
+            {!progressSummary.isBodyweightOnly && !progressSummary.isCardio && !progressSummary.isTimeOnly && (
               <div
                 className={`rounded-2xl border p-5 ${
                   isDark
@@ -554,7 +558,7 @@ export const ProgressPage: React.FC = () => {
                     <LineChart data={chartData} margin={{ top: 10, right: 15, left: -15, bottom: 0 }}>
                       <CartesianGrid
                         strokeDasharray="3 3"
-                        stroke={isDark ? 'hsl(240, 4%, 16%)' : 'hsl(40, 10%, 88%)}'}
+                        stroke={isDark ? 'hsl(240, 4%, 16%)' : 'hsl(40, 10%, 88%)'}
                       />
                       <XAxis dataKey="date" tick={{ fill: isDark ? '#9CA3AF' : '#64748B', fontSize: 11 }} />
                       <YAxis tick={{ fill: isDark ? '#9CA3AF' : '#64748B', fontSize: 11 }} />
@@ -580,7 +584,9 @@ export const ProgressPage: React.FC = () => {
 
             <div
               className={`rounded-2xl border p-5 ${
-                progressSummary.isBodyweightOnly || progressSummary.isCardio ? 'lg:col-span-2' : ''
+                progressSummary.isBodyweightOnly || progressSummary.isCardio || progressSummary.isTimeOnly
+                  ? 'lg:col-span-2'
+                  : ''
               } ${
                 isDark
                   ? 'bg-[hsl(240,5%,7.5%)] border-[hsl(240,4%,16%)]'
@@ -593,6 +599,10 @@ export const ProgressPage: React.FC = () => {
                     ? lang === 'ar'
                       ? 'مخطط المدة والزمن (دقائق) عبر الجلسات'
                       : 'Duration Progression Over Time (Minutes)'
+                    : progressSummary.isTimeOnly
+                    ? lang === 'ar'
+                      ? 'مخطط تطور الوقت عبر الجلسات'
+                      : 'Time Progression Over Time'
                     : lang === 'ar'
                     ? 'مخطط تطور العدات (Repetitions)'
                     : 'Repetition Progression Over Time'}
@@ -603,7 +613,7 @@ export const ProgressPage: React.FC = () => {
                   <LineChart data={chartData} margin={{ top: 10, right: 15, left: -15, bottom: 0 }}>
                     <CartesianGrid
                       strokeDasharray="3 3"
-                      stroke={isDark ? 'hsl(240, 4%, 16%)' : 'hsl(40, 10%, 88%)}'}
+                      stroke={isDark ? 'hsl(240, 4%, 16%)' : 'hsl(40, 10%, 88%)'}
                     />
                     <XAxis dataKey="date" tick={{ fill: isDark ? '#9CA3AF' : '#64748B', fontSize: 11 }} />
                     <YAxis allowDecimals={false} tick={{ fill: isDark ? '#9CA3AF' : '#64748B', fontSize: 11 }} />
@@ -611,11 +621,17 @@ export const ProgressPage: React.FC = () => {
                       formatter={(value: any) => [
                         progressSummary.isCardio
                           ? `${value} ${lang === 'ar' ? 'دقيقة' : 'mins'}`
+                          : progressSummary.isTimeOnly
+                          ? `${value}`
                           : value,
                         progressSummary.isCardio
                           ? lang === 'ar'
                             ? 'المدة'
                             : 'Duration'
+                          : progressSummary.isTimeOnly
+                          ? lang === 'ar'
+                            ? 'الوقت'
+                            : 'Time'
                           : lang === 'ar'
                           ? 'العدات'
                           : 'Reps',
@@ -694,7 +710,7 @@ export const ProgressPage: React.FC = () => {
                           }`}
                         >
                           #{s.setNumber}:{' '}
-                          {formatSetPerformance(s.weight, rec.weightType, s.reps, lang)}
+                          {formatSetPerformance(s.weight, rec.weightType, s.reps, lang, s.timeUnit)}
                         </span>
                       ))
                     )}
