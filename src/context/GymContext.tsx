@@ -226,7 +226,6 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       for (const exId of resolvedExerciseIds) {
         const libEx = exercises.find((e) => e.id === exId);
         if (libEx) {
-          // تعيين الكيلو (kg) كافتراضي دائماً للتمارين (ما عدا الكارديو/الوزن الصرف إن رغبت، وهنا جعلناها 'kg' حصراً كما طلبتم)
           const unit: WeightUnit = libEx.muscleGroup === 'Cardio' ? 'none' : 'kg';
 
           exerciseEntries.push({
@@ -316,8 +315,12 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           sets: (ex.sets || []).map((s, idx) => ({
             ...s,
             setNumber: idx + 1,
-            weight: ex.weightType === 'none' ? null : Math.max(0, Number(s.weight ?? 0)),
+            weight:
+              ex.weightType === 'none' || ex.weightType === 'time'
+                ? null
+                : Math.max(0, Number(s.weight ?? 0)),
             reps: Math.max(0, Math.round(Number(s.reps ?? 0))),
+            timeUnit: ex.weightType === 'time' ? (s.timeUnit || 'sec') : s.timeUnit,
             completed: true,
           })),
         };
@@ -377,8 +380,12 @@ export const GymProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       sets: (ex.sets || []).map((s, idx) => ({
         ...s,
         setNumber: idx + 1,
-        weight: ex.weightType === 'none' ? null : Math.max(0, Number(s.weight ?? 0)),
+        weight:
+          ex.weightType === 'none' || ex.weightType === 'time'
+            ? null
+            : Math.max(0, Number(s.weight ?? 0)),
         reps: Math.max(0, Math.round(Number(s.reps ?? 0))),
+        timeUnit: ex.weightType === 'time' ? (s.timeUnit || 'sec') : s.timeUnit,
         completed: true,
       })),
     }));
