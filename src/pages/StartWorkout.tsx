@@ -129,12 +129,11 @@ export const StartWorkout: React.FC = () => {
 
     const lastPerf = getLastPerformanceForExercise(libEx.id, actualCompletedWorkouts);
     const isCardio = libEx.muscleGroup === 'Cardio' || libEx.name.toLowerCase().includes('treadmill') || libEx.name.toLowerCase().includes('elliptical') || libEx.name.toLowerCase().includes('bike') || libEx.name.toLowerCase().includes('running') || libEx.name.toLowerCase().includes('cardio');
-    
-    // تثبيت الوحدة الافتراضية على 'kg' للتمارين بدلاً من وزن الجسم
+
     const initialUnit: WeightUnit = isCardio ? 'none' : 'kg';
     const defaultFirstWeight = isCardio ? null : lastPerf && lastPerf.bestSet && lastPerf.bestSet.weight !== null ? lastPerf.bestSet.weight : 20;
     const defaultFirstReps = isCardio ? 30 : lastPerf && lastPerf.bestSet ? lastPerf.bestSet.reps : 10;
-    
+
     const newEntry: ExerciseEntry = {
       id: generateId('ex_entry'),
       exerciseId: libEx.id,
@@ -205,7 +204,8 @@ export const StartWorkout: React.FC = () => {
       if (entry.id !== entryId) return entry;
       const updatedSets = entry.sets.map((s) => ({
         ...s,
-        weight: newUnit === 'none' ? null : s.weight ?? 0,
+        weight: newUnit === 'none' || newUnit === 'time' ? null : s.weight ?? 0,
+        timeUnit: newUnit === 'time' ? (s.timeUnit || 'sec') : s.timeUnit,
       }));
       return {
         ...entry,
@@ -235,8 +235,9 @@ export const StartWorkout: React.FC = () => {
       const newSet: SetEntry = {
         id: generateId('set'),
         setNumber: nextSetNumber,
-        weight: entry.weightType === 'none' ? null : prevSet && prevSet.weight !== null ? prevSet.weight : 20,
+        weight: entry.weightType === 'none' || entry.weightType === 'time' ? null : prevSet && prevSet.weight !== null ? prevSet.weight : 20,
         reps: prevSet ? prevSet.reps : 10,
+        timeUnit: entry.weightType === 'time' ? (prevSet?.timeUnit || 'sec') : undefined,
         completed: false,
       };
       return { ...entry, sets: [...entry.sets, newSet] };
@@ -259,8 +260,8 @@ export const StartWorkout: React.FC = () => {
   const handleUpdateSet = async (
     entryId: string,
     setId: string,
-    field: 'weight' | 'reps' | 'completed',
-    value: number | boolean | null
+    field: 'weight' | 'reps' | 'completed' | 'timeUnit',
+    value: number | boolean | null | 'min' | 'sec'
   ) => {
     if (!activeWorkout) return;
 
@@ -269,12 +270,15 @@ export const StartWorkout: React.FC = () => {
       const updatedSets = entry.sets.map((s) => {
         if (s.id !== setId) return s;
         if (field === 'weight') {
-          const safeWeight = entry.weightType === 'none' ? null : value === null ? 0 : Math.max(0, Number(value));
+          const safeWeight = entry.weightType === 'none' || entry.weightType === 'time' ? null : value === null ? 0 : Math.max(0, Number(value));
           return { ...s, weight: safeWeight };
         }
         if (field === 'reps') {
           const safeReps = Math.max(0, Math.round(Number(value || 0)));
           return { ...s, reps: safeReps };
+        }
+        if (field === 'timeUnit') {
+          return { ...s, timeUnit: value as 'min' | 'sec' };
         }
         if (field === 'completed') {
           return { ...s, completed: Boolean(value) };
@@ -723,7 +727,8 @@ export const StartWorkout: React.FC = () => {
                                       lastPerf.bestSet.weight,
                                       lastPerf.weightType,
                                       lastPerf.bestSet.reps,
-                                      lang
+                                      lang,
+                                      lastPerf.bestSet.timeUnit
                                     )}
                               </strong>
                             </div>
@@ -748,6 +753,10 @@ export const StartWorkout: React.FC = () => {
                                   {
                                     id: 'none',
                                     label: lang === 'ar' ? 'وزن الجسم' : 'Bodyweight',
+                                  },
+                                  {
+                                    id: 'time',
+                                    label: lang === 'ar' ? 'وقت' : 'Time',
                                   },
                                 ] as const
                               ).map((u) => {
@@ -890,12 +899,22 @@ export const StartWorkout: React.FC = () => {
                                 ? lang === 'ar'
                                   ? 'الوزن (وزن الجسم)'
                                   : 'Weight (Bodyweight)'
+                                : entry.weightType === 'time'
+                                ? lang === 'ar'
+                                  ? 'وحدة الوقت'
+                                  : 'Time Unit'
                                 : `${lang === 'ar' ? 'الوزن' : 'Weight'} (${
                                     entry.weightType === 'lbs' ? 'LB' : 'KG'
                                   })`}
                             </div>
                             <div className="col-span-4 sm:col-span-4">
-                              {lang === 'ar' ? 'العدات (Reps)' : 'Repetitions (Reps)'}
+                              {entry.weightType === 'time'
+                                ? lang === 'ar'
+                                  ? 'الوقت (Time)'
+                                  : 'Duration (Time)'
+                                : lang === 'ar'
+                                ? 'العدات (Reps)'
+                                : 'Repetitions (Reps)'}
                             </div>
                             <div className="col-span-2 text-end">
                               {lang === 'ar' ? 'إجراء' : 'Action'}
@@ -950,6 +969,49 @@ export const StartWorkout: React.FC = () => {
                                     }`}
                                   >
                                     {lang === 'ar' ? 'وزن الجسم' : 'Bodyweight'}
+                                  </div>
+                                ) : entry.weightType === 'time' ? (
+                                  <div
+                                    className={`h-11 rounded-xl p-1 border grid grid-cols-2 gap-1 ${
+                                      isDark
+                                        ? 'bg-[hsl(240,5%,7.5%)] border-[hsl(240,4%,19%)]'
+                                        : 'bg-[hsl(0,0%,100%)] border-[hsl(40,10%,85%)]'
+                                    }`}
+                                  >
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        handleUpdateSet(entry.id, setItem.id, 'timeUnit', 'min')
+                                      }
+                                      className={`rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                                        setItem.timeUnit === 'min'
+                                          ? isDark
+                                            ? 'bg-[hsl(75,92%,56%)] text-[hsl(240,10%,9%)]'
+                                            : 'bg-[hsl(76,78%,42%)] text-white'
+                                          : isDark
+                                          ? 'text-gray-400 hover:text-gray-200'
+                                          : 'text-slate-600'
+                                      }`}
+                                    >
+                                      {lang === 'ar' ? 'دقائق' : 'Minutes'}
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        handleUpdateSet(entry.id, setItem.id, 'timeUnit', 'sec')
+                                      }
+                                      className={`rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                                        (setItem.timeUnit || 'sec') === 'sec'
+                                          ? isDark
+                                            ? 'bg-[hsl(75,92%,56%)] text-[hsl(240,10%,9%)]'
+                                            : 'bg-[hsl(76,78%,42%)] text-white'
+                                          : isDark
+                                          ? 'text-gray-400 hover:text-gray-200'
+                                          : 'text-slate-600'
+                                      }`}
+                                    >
+                                      {lang === 'ar' ? 'ثواني' : 'Seconds'}
+                                    </button>
                                   </div>
                                 ) : (
                                   <div className="relative">
@@ -1015,7 +1077,11 @@ export const StartWorkout: React.FC = () => {
                                       isDark ? 'text-gray-400' : 'text-slate-400'
                                     }`}
                                   >
-                                    {lang === 'ar' ? 'عدات' : 'reps'}
+                                    {entry.weightType === 'time'
+                                      ? setItem.timeUnit === 'min'
+                                        ? lang === 'ar' ? 'دقيقة' : 'min'
+                                        : lang === 'ar' ? 'ثانية' : 'sec'
+                                      : lang === 'ar' ? 'عدات' : 'reps'}
                                   </span>
                                 </div>
                               </div>
