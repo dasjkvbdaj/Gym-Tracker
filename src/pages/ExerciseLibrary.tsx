@@ -48,14 +48,12 @@ export const ExerciseLibrary: React.FC = () => {
   const [searchQuery, setSearchQuery] = useState('');
   const [copied, setCopied] = useState(false);
 
-  // Add / Edit Exercise Modal State
   const [isFormOpen, setIsFormOpen] = useState(false);
   const [editingExercise, setEditingExercise] = useState<Exercise | null>(null);
   const [formName, setFormName] = useState('');
   const [formMuscleGroup, setFormMuscleGroup] = useState<MuscleGroup>('Back');
   const [formTargetMuscle, setFormTargetMuscle] = useState('');
 
-  // Exercise History & Day Assignment Modal
   const [historyModalExercise, setHistoryModalExercise] = useState<Exercise | null>(null);
   const [deleteConfirmId, setDeleteConfirmId] = useState<string | null>(null);
 
@@ -90,7 +88,6 @@ export const ExerciseLibrary: React.FC = () => {
     return counts;
   }, [completedWorkouts]);
 
-  // Copy exercise names together with their specific target muscles
   const handleCopyExerciseNames = async () => {
     const exercisesText = filteredExercises
       .map((ex) =>
@@ -185,7 +182,7 @@ export const ExerciseLibrary: React.FC = () => {
       actualDate: string;
       workoutTitle: string;
       weightType: WeightUnit;
-      sets: { setNumber: number; weight: number | null; reps: number }[];
+      sets: { setNumber: number; weight: number | null; reps: number; timeUnit?: 'min' | 'sec' }[];
       notes: string;
     }[] = [];
 
@@ -222,10 +219,7 @@ export const ExerciseLibrary: React.FC = () => {
           </p>
         </div>
 
-        {/* Action Buttons: Add on the left, Copy on the right */}
         <div className="flex items-center justify-between gap-2 w-full sm:w-auto">
-
-          {/* Add Exercise - Left */}
           <button
             onClick={openAddModal}
             className={`px-4 py-2.5 rounded-xl font-display font-bold text-sm flex items-center gap-2 shadow-lg transition-all cursor-pointer ${
@@ -240,7 +234,6 @@ export const ExerciseLibrary: React.FC = () => {
             </span>
           </button>
 
-          {/* Copy Exercises & Target Muscles - Right */}
           <button
             onClick={handleCopyExerciseNames}
             disabled={filteredExercises.length === 0}
@@ -712,7 +705,11 @@ export const ExerciseLibrary: React.FC = () => {
                       </span>
 
                       <span className="font-mono-num uppercase text-gray-400">
-                        {log.weightType === 'none' ? 'Bodyweight' : log.weightType}
+                        {log.weightType === 'none'
+                          ? 'Bodyweight'
+                          : log.weightType === 'time'
+                          ? 'Time'
+                          : log.weightType}
                       </span>
                     </div>
 
@@ -733,7 +730,8 @@ export const ExerciseLibrary: React.FC = () => {
                               s.weight,
                               log.weightType,
                               s.reps,
-                              lang
+                              lang,
+                              s.timeUnit
                             )}
                           </span>
                         </div>
