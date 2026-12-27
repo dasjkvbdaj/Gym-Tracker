@@ -200,7 +200,6 @@ export const CalendarPage: React.FC = () => {
   // @ts-ignore
   const rotationDays = activeSplitData?.daysData || [];
 
-  // State for postponed / shifted workout dates
   const [postponedDates, setPostponedDates] = useState<string[]>(() => {
     try {
       const saved = localStorage.getItem('gym_postponed_dates');
@@ -210,7 +209,6 @@ export const CalendarPage: React.FC = () => {
     }
   });
 
-  // State for manual rotation day overrides by date (anchor date -> 0-based rotation index)
   const [rotationOverrides, setRotationOverrides] = useState<Record<string, number>>(() => {
     try {
       const saved = localStorage.getItem(ROTATION_OVERRIDES_KEY);
@@ -222,7 +220,6 @@ export const CalendarPage: React.FC = () => {
 
   const [isPickRotationModalOpen, setIsPickRotationModalOpen] = useState(false);
 
-  // State for last deleted workout so it can be restored with all exercises, sets, reps, and weights
   const [lastDeletedWorkout, setLastDeletedWorkout] = useState<WorkoutSession | null>(() => {
     try {
       const saved = localStorage.getItem(LAST_DELETED_WORKOUT_KEY);
@@ -292,7 +289,6 @@ export const CalendarPage: React.FC = () => {
         };
       }
 
-      // If THIS specific date is postponed, force it to be a Rest Day
       if (postponedDates.includes(dateStr)) {
         return {
           title: lang === 'ar' ? 'يوم راحة (مؤجل)' : 'Rest Day (Postponed)',
@@ -306,7 +302,6 @@ export const CalendarPage: React.FC = () => {
 
       const totalLen = rotationDays.length;
 
-      // Find the latest manual override on or before `dateStr` so subsequent future dates continue in sequence
       let latestOverrideDate: string | null = null;
       let latestOverrideIndex: number | null = null;
       for (const [ovDate, ovIdx] of Object.entries(rotationOverrides)) {
@@ -332,7 +327,6 @@ export const CalendarPage: React.FC = () => {
         }
         rotIndex = (latestOverrideIndex + daysSinceOverride - shiftSinceOverride) % totalLen;
       } else {
-        // Count how many postponed dates occurred strictly before `dateStr` to shift subsequent rotation
         let shiftOffset = 0;
         for (const pDate of postponedDates) {
           if (pDate < dateStr) {
@@ -512,7 +506,7 @@ export const CalendarPage: React.FC = () => {
         text += '\n';
       } else if (!isPlan && ex.sets && ex.sets.length > 0) {
         ex.sets.forEach((s) => {
-          text += ` - Set #${s.setNumber}: ${formatSetPerformance(s.weight, ex.weightType, s.reps, lang)}\n`;
+          text += ` - Set #${s.setNumber}: ${formatSetPerformance(s.weight, ex.weightType, s.reps, lang, s.timeUnit)}\n`;
         });
       }
       if (ex.notes) {
@@ -562,8 +556,6 @@ export const CalendarPage: React.FC = () => {
     setEditingWorkout(newSession);
   };
 
-  // Opens modal to log a completed workout ONLY on past or today's dates (never future dates)
-  // or restore the last deleted workout with all its exercises, sets, reps, and weights
   const handleOpenLogOrRestoreWorkout = (restoreFromDeleted = false) => {
     if (
       !isTodayOrPastDate ||
@@ -720,11 +712,30 @@ export const CalendarPage: React.FC = () => {
           if (field === 'weight') {
             return {
               ...set,
-              weight: ex.weightType === 'none' ? null : Math.max(0, value),
+              weight: ex.weightType === 'none' || ex.weightType === 'time' ? null : Math.max(0, value),
             };
           }
           return { ...set, reps: Math.max(0, Math.round(value)) };
         }),
+      };
+    });
+    setEditingWorkout({ ...editingWorkout, exercises: updatedExercises });
+  };
+
+  const handleEditSetTimeUnit = (
+    entryId: string,
+    setId: string,
+    timeUnit: 'min' | 'sec'
+  ) => {
+    if (!editingWorkout) return;
+
+    const updatedExercises = editingWorkout.exercises.map((ex) => {
+      if (ex.id !== entryId) return ex;
+      return {
+        ...ex,
+        sets: ex.sets.map((set) =>
+          set.id === setId ? { ...set, timeUnit } : set
+        ),
       };
     });
     setEditingWorkout({ ...editingWorkout, exercises: updatedExercises });
@@ -752,7 +763,8 @@ export const CalendarPage: React.FC = () => {
         weightType: unit,
         sets: ex.sets.map((set) => ({
           ...set,
-          weight: unit === 'none' ? null : set.weight ?? 0,
+          weight: unit === 'none' || unit === 'time' ? null : set.weight ?? 0,
+          timeUnit: unit === 'time' ? (set.timeUnit || 'sec') : set.timeUnit,
         })),
       };
     });
@@ -771,8 +783,9 @@ export const CalendarPage: React.FC = () => {
       const newSet: SetEntry = {
         id: generateId('set'),
         setNumber: ex.sets.length + 1,
-        weight: isCardio || ex.weightType === 'none' ? null : previousSet?.weight ?? 0,
+        weight: isCardio || ex.weightType === 'none' || ex.weightType === 'time' ? null : previousSet?.weight ?? 0,
         reps: isCardio ? 30 : previousSet?.reps ?? 10,
+        timeUnit: ex.weightType === 'time' ? (previousSet?.timeUnit || 'sec') : undefined,
         completed: true,
       };
       return { ...ex, sets: [...ex.sets, newSet] };
@@ -853,6 +866,7 @@ export const CalendarPage: React.FC = () => {
                 setNumber: 1,
                 weight: null,
                 reps: isCardio ? 30 : 10,
+                timeUnit: unit === 'time' ? 'sec' : undefined,
                 completed: true,
               },
             ],
@@ -1238,7 +1252,6 @@ export const CalendarPage: React.FC = () => {
                     <strong>{selectedDaySchedule.title}</strong>
                   </p>
 
-                  {/* Postpone / Shift Button & Third Button (Pick / Change Rotation Day) */}
                   {currentSplitType === 'rotation' && (
                     <div className="pt-1 space-y-2">
                       {selectedDaySchedule.isPostponedRest ? (
@@ -1277,7 +1290,6 @@ export const CalendarPage: React.FC = () => {
                     </div>
                   )}
 
-                  {/* Log / Restore workout ONLY for today or past/overdue dates (never future days) */}
                   {isTodayOrPastDate &&
                     !hasWorkoutsOrPlansOnSelectedDate &&
                     selectedDaySchedule.workoutType !== 'rest' &&
@@ -1553,7 +1565,8 @@ export const CalendarPage: React.FC = () => {
                                             s.weight,
                                             ex.weightType,
                                             s.reps,
-                                            lang
+                                            lang,
+                                            s.timeUnit
                                           )}
                                         </span>
                                       ))
@@ -1863,7 +1876,7 @@ export const CalendarPage: React.FC = () => {
                             </div>
                             <div className="flex items-center gap-1">
                               {!isCardio &&
-                                (['kg', 'lbs', 'none'] as const).map((unit) => (
+                                (['kg', 'lbs', 'none', 'time'] as const).map((unit) => (
                                   <button
                                     key={unit}
                                     type="button"
@@ -1878,6 +1891,8 @@ export const CalendarPage: React.FC = () => {
                                   >
                                     {unit === 'none'
                                       ? lang === 'ar' ? 'وزن الجسم' : 'Bodyweight'
+                                      : unit === 'time'
+                                      ? lang === 'ar' ? 'وقت' : 'Time'
                                       : unit.toUpperCase()}
                                   </button>
                                 ))}
@@ -1967,10 +1982,14 @@ export const CalendarPage: React.FC = () => {
                                 <span className="col-span-4">
                                   {ex.weightType === 'none'
                                     ? lang === 'ar' ? 'النوع' : 'TYPE'
+                                    : ex.weightType === 'time'
+                                    ? lang === 'ar' ? 'الوحدة' : 'UNIT'
                                     : lang === 'ar' ? 'الوزن' : 'WEIGHT'}
                                 </span>
                                 <span className="col-span-4">
-                                  {lang === 'ar' ? 'التكرارات' : 'REPS'}
+                                  {ex.weightType === 'time'
+                                    ? lang === 'ar' ? 'الوقت' : 'TIME'
+                                    : lang === 'ar' ? 'التكرارات' : 'REPS'}
                                 </span>
                                 <span className="col-span-2" />
                               </div>
@@ -1987,6 +2006,31 @@ export const CalendarPage: React.FC = () => {
                                       <span className="text-xs text-purple-400">
                                         {lang === 'ar' ? 'وزن الجسم' : 'Bodyweight'}
                                       </span>
+                                    ) : ex.weightType === 'time' ? (
+                                      <div className="flex rounded-lg overflow-hidden border border-gray-500/30">
+                                        <button
+                                          type="button"
+                                          onClick={() => handleEditSetTimeUnit(ex.id, set.id, 'min')}
+                                          className={`flex-1 py-1.5 text-[10px] font-bold cursor-pointer ${
+                                            set.timeUnit === 'min'
+                                              ? 'bg-indigo-700 text-white'
+                                              : 'text-gray-400'
+                                          }`}
+                                        >
+                                          {lang === 'ar' ? 'دقائق' : 'Minutes'}
+                                        </button>
+                                        <button
+                                          type="button"
+                                          onClick={() => handleEditSetTimeUnit(ex.id, set.id, 'sec')}
+                                          className={`flex-1 py-1.5 text-[10px] font-bold cursor-pointer ${
+                                            (set.timeUnit || 'sec') === 'sec'
+                                              ? 'bg-indigo-700 text-white'
+                                              : 'text-gray-400'
+                                          }`}
+                                        >
+                                          {lang === 'ar' ? 'ثواني' : 'Seconds'}
+                                        </button>
+                                      </div>
                                     ) : (
                                       <input
                                         type="number"
@@ -2023,7 +2067,9 @@ export const CalendarPage: React.FC = () => {
                                       }
                                       className={fieldClass}
                                       placeholder={
-                                        lang === 'ar' ? 'التكرارات' : 'Reps'
+                                        ex.weightType === 'time'
+                                          ? lang === 'ar' ? 'الوقت' : 'Time'
+                                          : lang === 'ar' ? 'التكرارات' : 'Reps'
                                       }
                                     />
                                   </div>
