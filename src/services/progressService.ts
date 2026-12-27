@@ -30,6 +30,7 @@ export interface ExerciseComparisonSummary {
   totalSessions: number;
   lastPerformedDate: string | null;
   isBodyweightOnly: boolean;
+  isTimeOnly: boolean;
   isCardio: boolean;
   bestWeightRecord: {
     weight: number | null;
@@ -42,6 +43,7 @@ export interface ExerciseComparisonSummary {
     reps: number;
     weight: number | null;
     unit: WeightUnit;
+    timeUnit?: 'min' | 'sec';
     actualDate: string;
   } | null;
   currentSession: ExerciseSessionRecord | null;
@@ -57,13 +59,19 @@ export interface ExerciseComparisonSummary {
   historyChronological: ExerciseSessionRecord[];
 }
 
+function toSecondsValue(val: number, timeUnit?: 'min' | 'sec'): number {
+  return timeUnit === 'min' ? val * 60 : val;
+}
+
 function analyzeExerciseEntry(
   workout: WorkoutSession,
   entry: ExerciseEntry,
   preferredUnit: PreferredWeightUnit,
   lang: 'en' | 'ar' = 'en'
 ): ExerciseSessionRecord | null {
-  const validSets = (entry.sets || []).filter((s) => s.reps > 0 || (s.weight !== null && s.weight > 0) || (s.caloriesBurned && s.caloriesBurned > 0));
+  const validSets = (entry.sets || []).filter(
+    (s) => s.reps > 0 || (s.weight !== null && s.weight > 0) || (s.caloriesBurned && s.caloriesBurned > 0)
+  );
   if (validSets.length === 0 && (!entry.sets || entry.sets.length === 0)) return null;
 
   const setsToUse = validSets.length > 0 ? validSets : entry.sets || [];
@@ -77,23 +85,31 @@ function analyzeExerciseEntry(
     if (s.caloriesBurned) {
       totalCalories += s.caloriesBurned;
     }
-    const sWeight = entry.weightType === 'none' ? 0 : s.weight ?? 0;
-    const bestW = entry.weightType === 'none' ? 0 : bestWeightSet.weight ?? 0;
+    const sWeight = entry.weightType === 'none' || entry.weightType === 'time' ? 0 : s.weight ?? 0;
+    const bestW =
+      entry.weightType === 'none' || entry.weightType === 'time' ? 0 : bestWeightSet.weight ?? 0;
 
     if (sWeight > bestW || (sWeight === bestW && s.reps > bestWeightSet.reps)) {
       bestWeightSet = s;
     }
 
+    const sMetric =
+      entry.weightType === 'time' ? toSecondsValue(s.reps, s.timeUnit) : s.reps;
+    const bestMetric =
+      entry.weightType === 'time'
+        ? toSecondsValue(bestRepsSet.reps, bestRepsSet.timeUnit)
+        : bestRepsSet.reps;
+
     if (
-      s.reps > bestRepsSet.reps ||
-      (s.reps === bestRepsSet.reps && sWeight > (bestRepsSet.weight ?? 0))
+      sMetric > bestMetric ||
+      (sMetric === bestMetric && sWeight > (bestRepsSet.weight ?? 0))
     ) {
       bestRepsSet = s;
     }
   }
 
   const normalizedBestWeight =
-    entry.weightType === 'none'
+    entry.weightType === 'none' || entry.weightType === 'time'
       ? 0
       : convertWeight(bestWeightSet.weight, entry.weightType, preferredUnit);
 
@@ -157,7 +173,9 @@ export function getExerciseProgressSummary(
     }
   }
 
-  const isCardio = records.some((r) => r.weightType === 'none' && r.sets.some((s) => s.reps > 5));
+  const isTimeOnly = records.length > 0 && records.every((r) => r.weightType === 'time');
+  const isCardio =
+    !isTimeOnly && records.some((r) => r.weightType === 'none' && r.sets.some((s) => s.reps > 5));
 
   if (records.length === 0) {
     return {
@@ -166,6 +184,7 @@ export function getExerciseProgressSummary(
       totalSessions: 0,
       lastPerformedDate: null,
       isBodyweightOnly: false,
+      isTimeOnly: false,
       isCardio: false,
       bestWeightRecord: null,
       bestRepsRecord: null,
@@ -182,7 +201,7 @@ export function getExerciseProgressSummary(
   let bestRepsRecord: ExerciseComparisonSummary['bestRepsRecord'] = null;
 
   for (const rec of records) {
-    if (rec.bestWeightSet && rec.weightType !== 'none') {
+    if (rec.bestWeightSet && rec.weightType !== 'none' && rec.weightType !== 'time') {
       const normKg = convertWeight(rec.bestWeightSet.weight, rec.weightType, 'kg');
       if (
         !bestWeightRecord ||
@@ -201,16 +220,27 @@ export function getExerciseProgressSummary(
     }
 
     if (rec.bestRepsSet) {
+      const currentVal =
+        rec.weightType === 'time'
+          ? toSecondsValue(rec.bestRepsSet.reps, rec.bestRepsSet.timeUnit)
+          : rec.bestRepsSet.reps;
+      const bestVal = bestRepsRecord
+        ? bestRepsRecord.unit === 'time'
+          ? toSecondsValue(bestRepsRecord.reps, bestRepsRecord.timeUnit)
+          : bestRepsRecord.reps
+        : -1;
+
       if (
         !bestRepsRecord ||
-        rec.bestRepsSet.reps > bestRepsRecord.reps ||
-        (rec.bestRepsSet.reps === bestRepsRecord.reps &&
+        currentVal > bestVal ||
+        (currentVal === bestVal &&
           (rec.bestRepsSet.weight ?? 0) > (bestRepsRecord.weight ?? 0))
       ) {
         bestRepsRecord = {
           reps: rec.bestRepsSet.reps,
           weight: rec.bestRepsSet.weight,
           unit: rec.weightType,
+          timeUnit: rec.bestRepsSet.timeUnit,
           actualDate: rec.actualDate,
         };
       }
@@ -227,7 +257,7 @@ export function getExerciseProgressSummary(
     const prevW = previousSession.bestWeightSet.weight ?? 0;
 
     const weightDiffOriginal =
-      sameUnit && currentSession.weightType !== 'none'
+      sameUnit && currentSession.weightType !== 'none' && currentSession.weightType !== 'time'
         ? Number((curW - prevW).toFixed(2))
         : null;
 
@@ -246,6 +276,8 @@ export function getExerciseProgressSummary(
       unitLabel: sameUnit
         ? currentSession.weightType === 'none'
           ? 'Bodyweight'
+          : currentSession.weightType === 'time'
+          ? 'Time'
           : currentSession.weightType
         : preferredUnit,
     };
@@ -257,6 +289,7 @@ export function getExerciseProgressSummary(
     totalSessions: records.length,
     lastPerformedDate: currentSession.actualDate,
     isBodyweightOnly,
+    isTimeOnly,
     isCardio,
     bestWeightRecord,
     bestRepsRecord,
@@ -290,8 +323,8 @@ export function getLastPerformanceForExercise(
       if (ex.exerciseId === exerciseId && ex.sets && ex.sets.length > 0) {
         let bestSet = ex.sets[0];
         for (const s of ex.sets) {
-          const sw = ex.weightType === 'none' ? 0 : s.weight ?? 0;
-          const bw = ex.weightType === 'none' ? 0 : bestSet.weight ?? 0;
+          const sw = ex.weightType === 'none' || ex.weightType === 'time' ? 0 : s.weight ?? 0;
+          const bw = ex.weightType === 'none' || ex.weightType === 'time' ? 0 : bestSet.weight ?? 0;
           if (sw > bw || (sw === bw && s.reps > bestSet.reps)) {
             bestSet = s;
           }
