@@ -19,7 +19,7 @@ export function convertWeight(
   fromUnit: WeightUnit,
   toUnit: PreferredWeightUnit
 ): number {
-  if (weight === null || weight === undefined || fromUnit === 'none') {
+  if (weight === null || weight === undefined || fromUnit === 'none' || fromUnit === 'time') {
     return 0;
   }
   if (fromUnit === toUnit) {
@@ -42,6 +42,9 @@ export function formatOriginalWeight(
   unit: WeightUnit,
   lang: 'en' | 'ar' = 'en'
 ): string {
+  if (unit === 'time') {
+    return lang === 'ar' ? 'وقت' : 'Time';
+  }
   if (unit === 'none' || weight === null || weight === undefined) {
     return lang === 'ar' ? 'وزن الجسم' : 'Bodyweight';
   }
@@ -50,14 +53,23 @@ export function formatOriginalWeight(
 }
 
 /**
- * Formats a set as "100 lbs × 12 reps" or "Bodyweight × 15 reps"
+ * Formats a set as "100 lbs × 12 reps", "Bodyweight × 15 reps", or "60 sec" / "2 min"
  */
 export function formatSetPerformance(
   weight: number | null,
   unit: WeightUnit,
   reps: number,
-  lang: 'en' | 'ar' = 'en'
+  lang: 'en' | 'ar' = 'en',
+  timeUnit: 'min' | 'sec' = 'sec'
 ): string {
+  if (unit === 'time') {
+    const unitLabel =
+      timeUnit === 'min'
+        ? lang === 'ar' ? 'دقيقة' : 'min'
+        : lang === 'ar' ? 'ثانية' : 'sec';
+    return `${reps} ${unitLabel}`;
+  }
+
   const repsLabel = lang === 'ar' ? 'عدات' : 'reps';
   if (unit === 'none' || weight === null) {
     const bw = lang === 'ar' ? 'وزن الجسم' : 'Bodyweight';
