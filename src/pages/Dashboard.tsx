@@ -102,7 +102,6 @@ export const Dashboard: React.FC = () => {
     };
   }, []);
 
-  // Active Split Support
   // @ts-ignore
   const activeSplitId = settings.activeSplitId || 'default';
   const savedSplits = useLiveQuery(() => db.workoutSplits.toArray(), [], []) || [];
@@ -116,7 +115,6 @@ export const Dashboard: React.FC = () => {
   // @ts-ignore
   const rotationDays = activeSplitData?.daysData || [];
 
-  // Get Today's Schedule info accurately supporting Rotation, Fixed splits, and Postponed Rest Days
   const getDayScheduleInfoForDate = (dateStr: string) => {
     const meta = getDateMetadata(dateStr);
 
@@ -713,7 +711,7 @@ export const Dashboard: React.FC = () => {
         </div>
       )}
 
-      {/* WEEKLY ACTIVITY CHART (Full Width) */}
+      {/* WEEKLY ACTIVITY CHART */}
       <div
         className={`rounded-xl p-5 border flex flex-col justify-between ${
           isDark
@@ -1027,7 +1025,8 @@ export const Dashboard: React.FC = () => {
                                 cur.bestWeightSet.weight,
                                 cur.weightType,
                                 cur.bestWeightSet.reps,
-                                lang
+                                lang,
+                                cur.bestWeightSet.timeUnit
                               )
                             : '—'}
                         </span>
@@ -1046,7 +1045,8 @@ export const Dashboard: React.FC = () => {
                               prev.bestWeightSet.weight,
                               prev.weightType,
                               prev.bestWeightSet.reps,
-                              lang
+                              lang,
+                              prev.bestWeightSet.timeUnit
                             )}
                           </span>
                         </div>
