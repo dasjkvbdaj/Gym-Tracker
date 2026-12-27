@@ -1,4 +1,3 @@
-
 export type MuscleGroup =
   | 'Back'
   | 'Chest'
@@ -13,7 +12,7 @@ export type MuscleGroup =
   | 'Legs'
   | 'Cardio';
 
-export type WeightUnit = 'kg' | 'lbs' | 'none';
+export type WeightUnit = 'kg' | 'lbs' | 'none' | 'time';
 
 export type PreferredWeightUnit = 'kg' | 'lbs';
 
@@ -38,8 +37,9 @@ export type AppSection =
 export interface SetEntry {
   id: string;
   setNumber: number;
-  weight: number | null; // null when weightType === 'none' (Bodyweight)
-  reps: number;
+  weight: number | null; // null when weightType === 'none' or 'time'
+  reps: number; // stores time duration when weightType === 'time'
+  timeUnit?: 'min' | 'sec';
   completed?: boolean;
   caloriesBurned?: number;
   restDurationSeconds?: number; // وقت الراحة المستغرق بعد هذه المجموعة (اختياري)
@@ -127,7 +127,7 @@ export interface BackupData {
   exportedAt: string;
   exportTimestamp: number;
   settings: UserSettings;
-  weeklySchedule:WeeklyScheduleDay[];
+  weeklySchedule: WeeklyScheduleDay[];
   exercises: Exercise[];
   workouts: WorkoutSession[];
 }
