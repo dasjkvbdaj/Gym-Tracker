@@ -138,7 +138,6 @@ export function validateBackupJson(rawText: string): BackupValidationResult {
     return { valid: false, error: 'Backup is missing user settings configuration.' };
   }
 
-  // Validate individual workout records
   for (let i = 0; i < obj.workouts.length; i++) {
     const w = obj.workouts[i] as Partial<WorkoutSession>;
     if (!w || typeof w.id !== 'string' || !w.id.trim()) {
@@ -166,7 +165,7 @@ export function validateBackupJson(rawText: string): BackupValidationResult {
       if (
         !exEntry ||
         typeof exEntry.id !== 'string' ||
-        !['kg', 'lbs', 'none'].includes(exEntry.weightType) ||
+        !['kg', 'lbs', 'none', 'time'].includes(exEntry.weightType) ||
         !Array.isArray(exEntry.sets)
       ) {
         return {
@@ -177,7 +176,6 @@ export function validateBackupJson(rawText: string): BackupValidationResult {
     }
   }
 
-  // Validate individual exercises
   for (let i = 0; i < obj.exercises.length; i++) {
     const ex = obj.exercises[i] as Partial<Exercise>;
     if (
@@ -272,7 +270,6 @@ export async function executeImportBackup(
         };
         await db.settings.put(cleanSettings);
       } else {
-        // MERGE MODE: Preserve existing records, merge by unique IDs
         const existingWorkoutsMap = new Map<string, WorkoutSession>();
         const currentWorkouts = await db.workouts.toArray();
         for (const w of currentWorkouts) {
@@ -286,7 +283,6 @@ export async function executeImportBackup(
             workoutsToPut.push(incomingWorkout);
             workoutsAdded++;
           } else {
-            // If incoming workout is completed and local was in_progress, or incoming has later finishTimestamp, update safely
             const incomingTime = incomingWorkout.finishTimestamp || incomingWorkout.startTimestamp || 0;
             const existingTime = existing.finishTimestamp || existing.startTimestamp || 0;
             if (incomingTime > existingTime) {
@@ -299,7 +295,6 @@ export async function executeImportBackup(
           await db.workouts.bulkPut(workoutsToPut);
         }
 
-        // Merge Exercises by unique ID
         const existingExercisesMap = new Map<string, Exercise>();
         const currentExercises = await db.exercises.toArray();
         for (const ex of currentExercises) {
@@ -313,7 +308,6 @@ export async function executeImportBackup(
             exercisesToPut.push(incomingEx);
             exercisesAdded++;
           } else if (existing.name !== incomingEx.name || existing.notes !== incomingEx.notes) {
-            // Keep existing local customizations unless incoming is custom
             if (incomingEx.isCustom && !existing.isCustom) {
               exercisesToPut.push(incomingEx);
               exercisesUpdated++;
@@ -324,7 +318,6 @@ export async function executeImportBackup(
           await db.exercises.bulkPut(exercisesToPut);
         }
 
-        // Merge Weekly Schedule assignedExerciseIds without losing existing assignments
         const currentSchedule = await db.weeklySchedule.toArray();
         const scheduleMap = new Map<string, WeeklyScheduleDay>();
         for (const day of currentSchedule) {
